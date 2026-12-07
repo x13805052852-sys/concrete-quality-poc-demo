@@ -82,7 +82,7 @@ concrete-quality-poc-demo/
 10. **C30泵送混凝土规则参考** - 电流-坍落度关联规则、搅拌时间规则、质量目标范围
 11. **历史数据积累可视化** - 近30日统计、近5批次记录
 
-## 修改流程记录
+## 驾驶舱工作流
 多源数据融合
 - 左侧面板：数据源状态（6路）
 - 中央区域：视觉分析 + 电流实时监测
@@ -221,47 +221,27 @@ graph TD
 - `benchmark.mjs`：在当前运行环境下测量并发 1/5/10 的 P50/P95/吞吐；结果随网络、GLM 配额和是否触发规则降级而变化
 - `.github/workflows/ci-eval.yml`：push 时自动跑测试 + 混沌 + 评估，macro-F1/R²/MAE 守门，指标退化则 CI fail
 
-运行方式：
+### 本地启动
+
+需要 Node.js 和 Python 3。在仓库根目录运行：
 
 ```bash
-# 以下命令均在仓库根目录执行
-
-# 1. 从 data/c30-rule-dataset.json 生成样例数据库（300条，仅C30）
-python3 local-agent/db/seed_demo_db.py
-
-# 2. （可选）标定预测模型参数——POC数据是预测值，生产用实验室实测值
-python3 local-agent/calibrate.py --db local-agent/db/quality-agent-demo.sqlite --dry-run  # 预览
-python3 local-agent/calibrate.py --csv historical_slump_data.csv                         # 正式标定
-
-# 3. 启动本地服务
 node server.mjs
-
-# 4. 打开浏览器
-open http://127.0.0.1:8787
-
-# 5. （可选）离线评估：遍历300批次，输出 合格/异常混淆矩阵 + 根因 macro-F1 + 坍落度 MAE/RMSE/R²
-node local-agent/evaluate.mjs                              # 控制台打印
-node local-agent/evaluate.mjs --json local-agent/eval-result.json  # 额外写 JSON
-GLM_API_KEY=xxx node local-agent/evaluate.mjs              # 走真实 GLM 研判（缺 key 自动降级到规则引擎）
-
-# 6. （可选）单元测试 + 混沌测试 + 性能基准
-node --test local-agent/test.mjs                            # 20 项测试：C30数据/model-params/适配器/工具/Agent端到端/数据质量闸门
-node local-agent/chaos.mjs                                  # 6 个故障注入用例：GLM失效/特征缺失/空批次降级
-node local-agent/benchmark.mjs --concurrency 1,5,10          # 并发性能 P50/P95/吞吐
-
-# 7. （可选）HITL 闭环执行（POST 调整动作 → 模拟 → 重跑研判 → 对比）
-curl -X POST http://127.0.0.1:8787/api/execute-action \
-  -H "Content-Type: application/json" \
-  -d '{"batchId":"C30-20260827-009","action":"add_reducer","magnitude":0.1,"operator":"质检员"}'
-
-# 8. （可选）清理 agent_run_logs 旧日志（生产建议 cron 定时）
-python3 local-agent/db/mutate.py stats-run-logs --db local-agent/db/quality-agent-demo.sqlite   # 查看分布
-python3 local-agent/db/mutate.py purge-run-logs --db local-agent/db/quality-agent-demo.sqlite --days 7 --vacuum  # 保留7天
-
-# 9. （可选）切换适配器 backend 演示（无需真实产线）
-PLC_BACKEND=mock VISION_BACKEND=mock CTX_BACKEND=mock ERP_BACKEND=mock node server.mjs
-# 生产对接：PLC_BACKEND=opcua PLC_OPCUA_ENDPOINT=opc.tcp://gw:4840 ... （需装 node-opcua）
 ```
+
+打开 [驾驶舱](http://127.0.0.1:8787/) 或 [后台日志](http://127.0.0.1:8787/backend-console.html)。仓库自带 SQLite 样例库。如需重建，可运行 `python3 local-agent/db/seed_demo_db.py`。
+
+<details>
+<summary>开发验证命令</summary>
+
+```bash
+node --test local-agent/test.mjs
+node local-agent/chaos.mjs
+node local-agent/evaluate.mjs
+node local-agent/benchmark.mjs --concurrency 1,5,10
+```
+
+</details>
 
 运行后会生成：
 
@@ -362,15 +342,12 @@ select case_type,batch_id,plant,concrete_grade from production_batches;
 
 ## 使用说明
 
-1. 运行 `node server.mjs`
-2. 用浏览器打开 `http://127.0.0.1:8787`
-3. 点击“合格批次”查看后端Agent返回的正常放行链路
-4. 点击“异常批次”查看后端Agent返回的异常识别、HITL确认和拦截逻辑
-5. 如需脱离后端查看静态演示，可直接打开 `concrete-quality-poc-demo.html`
+1. 打开驾驶舱并点击「开始监测」，观察预录画面、电流回放和批次指标。
+2. 查看 Agent 判定与处置建议。合格批次进入质检确认，异常批次进入人工处置。
+3. 在后台日志中核对批次来源、研判引擎与台账记录。
 
-## 预期价值
+## 验证目标
 
-1. 实现混凝土产品出厂质量智能自适应调控
-2. 强度标准差稳定控制在3.0MPa以内
-3. 客户质量类投诉同比下降50%
-4. 剩退土占比控制在1‰以下
+- 验证电流、视觉样例与配比信息如何汇总到批次研判。
+- 验证异常批次如何进入人工确认及台账归档。
+- 为后续现场验证保留可追踪的批次、规则及处置记录。
