@@ -8,11 +8,12 @@ import { spawnSync } from "node:child_process";
 import { runQualityAgent, toLedgerRecord } from "./local-agent/agent.mjs";
 import { loadEnv } from "./local-agent/env.mjs";
 import { getAllAdapterMeta } from "./local-agent/adapters/index.mjs";
+import { reviewBatchFrame } from "./local-agent/vision-replay.mjs";
 import { AGENT_TOOLS, executeTool } from "./local-agent/agent-tools.mjs";
 import {
   insertLedgerRecord,
   insertHitlAction,
-  updateLedgerReleaseStatus,
+  applyHitlAction,
   queryLedger,
   queryHitlActions,
   queryRunLogs
@@ -43,17 +44,19 @@ const CASES = {
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8",
-  ".mjs": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
   ".json": "application/json; charset=utf-8",
-  ".md": "text/markdown; charset=utf-8",
   ".png": "image/png",
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
-  ".svg": "image/svg+xml",
   ".mp4": "video/mp4"
 };
+
+const PUBLIC_FILES = new Set([
+  "/cockpit-a.html", "/backend-console.html", "/concrete-quality-poc-demo.html",
+  "/docs/workbench/detection-review/index.html", "/docs/workbench/texture-review/index.html",
+  "/assets/review/PAIR-037/result.json", "/local-agent/eval-result.json"
+]);
+const PUBLIC_MEDIA = /^\/(?:assets|docs\/(?:demo|workbench))\/(?:[\p{L}\p{N}_-]+\/)*[\p{L}\p{N}_-][\p{L}\p{N}_.-]*\.(?:png|jpe?g|mp4)$/iu;
 
 function sendJson(res, statusCode, payload) {
   const body = JSON.stringify(payload, null, 2);
@@ -203,6 +206,15 @@ function persistLatestResult(caseType, result) {
   return reportPath;
 }
 
+function hasPlaybackAlert(points) {
+  let consecutive = 0;
+  return (points ?? []).slice(0, 60).some(({ currentA }, index) => {
+    const direction = currentA > 60 ? 1 : currentA < 55 ? -1 : 0;
+    consecutive = Math.sign(consecutive) === direction ? consecutive + direction : direction;
+    return index + 1 >= 30 && Math.abs(consecutive) >= 10;
+  });
+}
+
 async function handleRunAgent(req, res, url) {
   const startedAt = Date.now();
   let caseType = url.searchParams.get("case") || url.searchParams.get("caseType") || "qualified";
@@ -231,7 +243,7 @@ async function handleRunAgent(req, res, url) {
   }
 
   if (GLM_API_KEY) {
-    pushEvent("GLM", `调用GLM质量研判节点 model=${GLM_MODEL} apiKey=****${GLM_API_KEY.slice(-4)}`);
+    pushEvent("GLM", `调用GLM质量研判节点 model=${GLM_MODEL}`);
   } else {
     pushEvent("GLM", `GLM_API_KEY未配置，质量研判节点将降级到规则研判（结果标注 decisionEngine=rule-fallback）`, { decisionEngine: "rule-fallback" });
   }
@@ -240,7 +252,8 @@ async function handleRunAgent(req, res, url) {
   const dbRules = dbMeta?.rules || null;
   // 传 dbMeta 给适配层，用于登记电流时序点位数和当日基准来源
   // 传 expectedCaseType 给台账节点，用于写出 expectedRootCause（ground truth，仅评估用）
-  const result = await runQualityAgent(batch, { rules: dbRules, dbMeta, expectedCaseType: normalizedCase });
+  const visualReview = await reviewBatchFrame(batch.batchId);
+  const result = await runQualityAgent(batch, { rules: dbRules, dbMeta, visualReview, expectedCaseType: normalizedCase });
   const meta = result.decisionMeta || {};
   const reportPath = persistLatestResult(normalizedCase, result);
 
@@ -272,7 +285,13 @@ async function handleRunAgent(req, res, url) {
   let ledgerRecord = null;
   try {
     const ledgerData = toLedgerRecord(result, { runAt: new Date().toISOString() });
-    const insertResult = insertLedgerRecord(ledgerData);
+    const releaseEligible = sourceKind === "sqlite"
+      && result.decision.qualityJudgement === "合格"
+      && result.decision.riskLevel === "低"
+      && result.rules.dataQuality.status === "complete"
+      && result.rules.hardRisks.length === 0
+      && !hasPlaybackAlert(dbMeta.currentPoints);
+    const insertResult = insertLedgerRecord({ ...ledgerData, releaseEligible });
     if (insertResult) {
       ledgerRecord = insertResult;
       pushEvent("LEDGER", `质量台账已归档 ledgerId=${insertResult.ledgerId} batch=${batch.batchId} judgement=${result.decision.qualityJudgement}`);
@@ -299,33 +318,43 @@ async function handleRunAgent(req, res, url) {
   });
 }
 
-function serveStatic(req, res, url) {
-  let pathname = decodeURIComponent(url.pathname);
-  if (pathname === "/") pathname = "/cockpit-a.html";
-
-  const requestedPath = path.normalize(path.join(__dirname, pathname));
-  if (!requestedPath.startsWith(__dirname)) {
-    sendJson(res, 403, { ok: false, error: "Forbidden" });
+async function serveStatic(req, res, url) {
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    sendJson(res, 405, { ok: false, error: "Method not allowed" });
     return;
   }
-
-  fs.readFile(requestedPath, (error, content) => {
-    if (error) {
-      sendJson(res, error.code === "ENOENT" ? 404 : 500, {
-        ok: false,
-        error: error.code === "ENOENT" ? "Not found" : error.message
-      });
+  let pathname;
+  try {
+    pathname = url.pathname === "/" ? "/cockpit-a.html" : decodeURIComponent(url.pathname);
+  } catch {
+    sendJson(res, 404, { ok: false, error: "Not found" });
+    return;
+  }
+  if (!PUBLIC_FILES.has(pathname) && !PUBLIC_MEDIA.test(pathname)) {
+    sendJson(res, 404, { ok: false, error: "Not found" });
+    return;
+  }
+  try {
+    const root = await fs.promises.realpath(__dirname);
+    const requestedPath = path.join(root, pathname);
+    const resolvedPath = await fs.promises.realpath(requestedPath);
+    const stats = await fs.promises.stat(resolvedPath);
+    if (resolvedPath !== requestedPath || !stats.isFile()) {
+      sendJson(res, 404, { ok: false, error: "Not found" });
       return;
     }
 
-    const ext = path.extname(requestedPath).toLowerCase();
+    const content = req.method === "HEAD" ? undefined : await fs.promises.readFile(resolvedPath);
     res.writeHead(200, {
-      "Content-Type": MIME_TYPES[ext] || "application/octet-stream",
-      "Access-Control-Allow-Origin": "*",
+      "Content-Type": MIME_TYPES[path.extname(pathname).toLowerCase()],
+      "Content-Length": stats.size,
+      "X-Content-Type-Options": "nosniff",
       "Cache-Control": "no-cache, no-store, must-revalidate"
     });
     res.end(content);
-  });
+  } catch {
+    sendJson(res, 404, { ok: false, error: "Not found" });
+  }
 }
 
 const server = http.createServer(async (req, res) => {
@@ -364,7 +393,6 @@ const server = http.createServer(async (req, res) => {
         glm: {
           configured: Boolean(GLM_API_KEY),
           model: GLM_MODEL,
-          keySuffix: GLM_API_KEY ? `****${GLM_API_KEY.slice(-4)}` : null,
           apiBase: process.env.GLM_API_BASE || "https://open.bigmodel.cn/api/paas/v4/chat/completions"
         },
         // 数据接入适配层：明确区分本地模拟实现与尚未现场验证的接口骨架
@@ -504,54 +532,34 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // P1-#7: HITL 操作提交（授权调整/转人工/放行确认）
     if (url.pathname === "/api/hitl-action" && req.method === "POST") {
       const rawBody = await readBody(req);
-      const body = JSON.parse(rawBody || "{}");
-      const { batchId, actionType, operator, remark } = body;
-      if (!batchId || !actionType) {
-        sendJson(res, 400, { ok: false, error: "缺少 batchId 或 actionType" });
+      const { batchId, ledgerId, actionType, operator, remark, readings } = JSON.parse(rawBody || "{}");
+      if (typeof batchId !== "string" || !batchId.trim() || !Number.isSafeInteger(ledgerId) || ledgerId <= 0
+          || !["release", "manual", "retest"].includes(actionType)) {
+        sendJson(res, 400, { ok: false, error: "请提供批次号、当前台账号与有效操作" });
         return;
       }
-
-      const actionResult = insertHitlAction({
-        batchId,
-        actionType,
-        operator: operator || "质检员",
-        remark: remark || ""
+      const actor = typeof operator === "string" && operator.trim() ? operator.trim() : "质检员（演示）";
+      const workflow = applyHitlAction({
+        batchId, ledgerId, actionType, operator: actor,
+        remark: typeof remark === "string" ? remark : "",
+        readings: readings && typeof readings === "object"
+          ? Object.fromEntries(["slump", "spread", "slumpTime", "pasteRichness"].map(key => [
+            key, Number.isFinite(readings[key]) ? readings[key] : null
+          ]))
+          : undefined
       });
-
-      // 放行确认时同步更新台账状态
-      let releaseUpdate = null;
-      if (actionType === "release" && actionResult) {
-        try {
-          releaseUpdate = updateLedgerReleaseStatus(batchId, "已放行", operator || "质检员");
-          pushEvent("LEDGER", `台账放行状态更新 batch=${batchId} releasedBy=${operator || "质检员"}`);
-        } catch (e) {
-          pushEvent("LEDGER-ERROR", `台账放行状态更新失败: ${e.message}`);
-        }
-      } else if (actionType === "manual" && actionResult) {
-        try {
-          releaseUpdate = updateLedgerReleaseStatus(batchId, "已转人工", operator || "质检员");
-        } catch (e) {
-          pushEvent("LEDGER-ERROR", `台账转人工状态更新失败: ${e.message}`);
-        }
+      if (!workflow) {
+        sendJson(res, 503, { ok: false, error: "SQLite 样例库不可用" });
+        return;
       }
-
-      const actionLabel = {
-        adjust: "授权调整",
-        release: "放行确认",
-        manual: "转人工处理"
-      }[actionType] || actionType;
-      pushEvent("HITL", `${operator || "质检员"} 对批次 ${batchId} 执行: ${actionLabel}${remark ? " (" + remark + ")" : ""}`, {
-        batchId, actionType, operator
-      });
-
-      sendJson(res, 200, {
-        ok: true,
-        action: actionResult,
-        releaseUpdate
-      });
+      if (workflow.ok && !workflow.alreadyRecorded) {
+        pushEvent("HITL", `${actor} 对 ${batchId} 执行 ${actionType}，台账状态：${workflow.releaseUpdate.status}`, {
+          batchId, ledgerId, actionType, actionId: workflow.action.actionId
+        });
+      }
+      sendJson(res, workflow.statusCode ?? 200, workflow);
       return;
     }
 
@@ -563,7 +571,7 @@ const server = http.createServer(async (req, res) => {
       const rawBody = await readBody(req);
       const body = JSON.parse(rawBody || "{}");
       const { batchId, action, magnitude, operator } = body;
-      if (!batchId || !action || magnitude == null) {
+      if (!batchId || !action || !Number.isFinite(magnitude)) {
         sendJson(res, 400, { ok: false, error: "缺少 batchId / action / magnitude" });
         return;
       }
@@ -632,7 +640,7 @@ const server = http.createServer(async (req, res) => {
       // 5. 记录 HITL 动作（含调整前后对比快照）
       const actionRecord = insertHitlAction({
         batchId,
-        actionType: `execute:${action}`,
+        actionType: `simulate:${action}`,
         operator: operator || "质检员",
         remark: `magnitude=${magnitude} | before: slump=${beforePred.slump}/${beforeDecision.qualityJudgement} → after: slump=${afterPred.slump}/${afterDecision.qualityJudgement}`,
       });
@@ -670,7 +678,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    serveStatic(req, res, url);
+    await serveStatic(req, res, url);
   } catch (error) {
     sendJson(res, 500, {
       ok: false,
@@ -680,8 +688,8 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, "127.0.0.1", () => {
-  pushEvent("BOOT", `Quality Agent cockpit running at http://127.0.0.1:${PORT}`);
-  console.log(`Quality Agent cockpit running at http://127.0.0.1:${PORT}`);
-  console.log(`API health: http://127.0.0.1:${PORT}/api/health`);
-  console.log(`Backend console: http://127.0.0.1:${PORT}/backend-console.html`);
+  const address = `http://127.0.0.1:${server.address().port}`;
+  pushEvent("BOOT", `Quality Agent cockpit running at ${address}`);
+  console.log(`API health: ${address}/api/health`);
+  console.log(`Backend console: ${address}/backend-console.html`);
 });

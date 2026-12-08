@@ -55,7 +55,7 @@
 | [DRY · PAIR-037](../assets/review/PAIR-037/front_roi.jpg) | 6 个分布在料面不同位置的 DRY 候选框，尺寸和分数见图。 |
 | [WET · PAIR-056](../assets/review/PAIR-056/front_roi.png) | 画面中两个部分重叠的 WET 候选框，尺寸 165 × 84 px 和 176 × 83 px。 |
 
-上述图片为 A 版实际使用的离线标注素材。其中 PAIR-005 与 PAIR-037 对应第 22 批训练回看图，PAIR-056 展示的是独立保存的标注版本。
+上述图片为驾驶舱使用的离线标注素材。其中 PAIR-005 与 PAIR-037 对应第 22 批训练回看图，PAIR-056 展示的是独立保存的标注版本。
 
 ## 正面纹理分类与盲测
 
@@ -72,4 +72,19 @@
 
 ![新旧纹理分类模型在合成盲测中的逐类一致数](workbench/blind-test.png)
 
-复训提高了 NORMAL 的一致数，但 15 张 WET 中有 13 张被判为 DRY。由于偏干与偏湿对应不同处置路径，A 版以电流和批次记录触发告警，正面标注供质检人员复核。盲测标签来自合成设定，指标适用于比较两版在这批图片上的表现。
+复训提高了 NORMAL 的一致数，但 15 张 WET 中有 13 张被判为 DRY。由于偏干与偏湿对应不同处置路径，演示以电流和批次记录触发告警，正面标注供质检人员复核。盲测标签来自合成设定，指标适用于比较两版在这批图片上的表现。
+
+## 本地原帧推理与独立验证
+
+准备可信的本地 YOLO 三分类权重、未叠加预测框的原图，以及分配了 `NORMAL`、`DRY`、`WET` 标签的批次清单。在运行推理的 Python 环境中安装 `ultralytics`。使用 ONNX 权重时还需要 `onnxruntime`。权重和未经脱敏的生产图像适合保存在公开仓库之外。
+
+```sh
+python3 local-agent/vision-check.py --weights /path/to/quality-cls.pt --image /path/to/raw.jpg
+python3 local-agent/vision-check.py --weights /path/to/quality-cls.pt --manifest /path/to/split.csv --min-confidence 0.7 --json vision-holdout.json
+```
+
+CSV 的表头为 `batch_id,image,label,split`，`image` 可用相对于清单所在目录的路径，`split` 可填 `train`、`val`、`test`。同一批次的帧及其裁片归入同一划分。程序检查跨划分批次和字节完全相同的原图，使用 `test` 行计算混淆矩阵、各类召回率和 `WET → DRY` 数量。关联帧与裁片的来源仍需录入正确的原始批次号。低于阈值的样本进入 `REVIEW`，仍计入相应类别的总样本数。
+
+驾驶舱可用 `VISION_MODEL_PATH` 指定本地权重，并用 `VISION_FRAME_MANIFEST` 指定形如 `{"C30-20260827-007":"raw/batch-007.jpg"}` 的 JSON 文件。图片路径相对于 JSON 所在目录。可用 `VISION_MIN_CONFIDENCE` 配置复核阈值，默认 `0.7`。启用后，后台对匹配的原始帧运行分类，并将实际标签和分数作为额外证据；缺帧、推理失败和低置信度均进入人工复核。现有正面标注图继续用于离线演示，运行结果中的 `visualReview` 记录本地分类来源。
+
+上述入口使用部署者提供的分类权重。仓库当前的公开训练记录对应上文所述的训练图回看和合成盲测。独立测试指标由实际权重和留出原图生成。 [Ultralytics 推理输出格式](https://docs.ultralytics.com/modes/predict/#probs)

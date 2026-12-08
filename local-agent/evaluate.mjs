@@ -1,23 +1,7 @@
 #!/usr/bin/env node
-/**
- * evaluate.mjs — 混凝土质量智能体离线评估脚本
- *
- * 遍历 production_batches 全部样例，调用 runQualityAgent 产出预测，
- * 与实验室实测值（measured_slump / measured_spread / case_type / root_cause_category）
- * 对比，输出三类指标：
- *   (a) 合格 / 异常 二分类混淆矩阵 + 准确率 / 精确率 / 召回率 / F1
- *   (b) 6 类根因 + none 多分类混淆矩阵 + macro-F1
- *   (c) 坍落度预测的 MAE / RMSE / R²
- *
- * 用法：
- *   node evaluate.mjs                      # 评估全部批次，控制台打印
- *   node evaluate.mjs --limit 10           # 只评估前 10 条（调试用）
- *   node evaluate.mjs --json eval.json     # 额外把结果写入 JSON
- *   GLM_API_KEY=xxx node evaluate.mjs      # 走真实 GLM（缺 key 自动降级到规则引擎）
- *
- * 注意：本脚本直接 import agent.mjs，不走 HTTP，避免 server 端口依赖。
- */
+// 评估批次研判与工作性预测。默认样例来自规则生成的 SQLite 数据库。
 import { spawnSync } from "node:child_process";
+import { parseArgs } from "node:util";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 import fs from "node:fs";
@@ -43,11 +27,12 @@ const ROOT_CATEGORIES = [
   "material_abnormal",
   "current_abnormal",
   "drywet_abnormal",
+  "data_insufficient",
   "none",
 ];
 
 function runPythonJson(scriptPath, args = []) {
-  const res = spawnSync("python3", [scriptPath, ...args], {
+  const res = spawnSync(process.env.PYTHON || "python3", [scriptPath, ...args], {
     encoding: "utf-8",
     cwd: ROOT,
   });
@@ -126,7 +111,7 @@ function macroF1(labels, yTrue, yPred) {
 
 function regressionMetrics(yTrue, yPred) {
   const n = yTrue.length;
-  if (n === 0) return { mae: 0, rmse: 0, r2: 0 };
+  if (n === 0) return { mae: null, rmse: null, r2: null, n: 0 };
   let sumAbs = 0, sumSq = 0;
   const meanTrue = yTrue.reduce((a, b) => a + b, 0) / n;
   let ssRes = 0, ssTot = 0;
@@ -145,167 +130,148 @@ function regressionMetrics(yTrue, yPred) {
   };
 }
 
-function fmt(n, d = 4) {
-  if (typeof n !== "number" || !isFinite(n)) return String(n);
-  return n.toFixed(d);
+const MODES = ["rules", "glm", "glm-tools"];
+const BINARY_LABELS = ["合格", "异常"];
+
+function describeDemoBatch(batchId) {
+  const payload = loadBatchById(batchId);
+  const raw = payload.rawRows.productionBatch;
+  return {
+    batch: payload.batch,
+    rules: payload.rules,
+    dbMeta: { currentPoints: payload.currentPoints, dailyAvgA: payload.dailyAvgA },
+    reference: {
+      judgement: payload.caseType === "qualified" ? "合格" : "异常",
+      rootCause: raw.root_cause_category || (payload.caseType === "qualified" ? "none" : "mix_deviation"),
+      slump: raw.measured_slump,
+      spread: raw.measured_spread
+    }
+  };
 }
 
-function printConfusion(matrix, labels) {
-  // 行=真实，列=预测
-  const short = (s) => (s && s.length > 14 ? s.slice(0, 12) + "…" : s || "-");
-  const cols = labels.filter((l) => Object.values(matrix).some((row) => (row[l] || 0) > 0) || matrix[l]);
-  const header = ["真实\\预测".padEnd(16), ...cols.map((c) => short(c).padStart(14))].join("");
-  console.log(header);
-  console.log("-".repeat(header.length));
-  for (const t of labels) {
-    const row = matrix[t] || {};
-    const rowSum = labels.reduce((a, c) => a + (row[c] || 0), 0);
-    if (rowSum === 0) continue;
-    const cells = cols.map((c) => String(row[c] || 0).padStart(14));
-    console.log([short(t).padEnd(16), ...cells].join(""));
+function loadIndependentDataset(filename) {
+  const { provenance, batches } = JSON.parse(fs.readFileSync(filename, "utf8"));
+  if (typeof provenance !== "string" || !provenance.trim() || !Array.isArray(batches) || !batches.length) {
+    throw new Error("独立评估文件必须提供 provenance 和非空 batches");
   }
+  const ids = new Set();
+  for (const { batch, reference } of batches) {
+    if (typeof batch?.batchId !== "string" || !batch.batchId.trim() || ids.has(batch.batchId)
+        || !BINARY_LABELS.includes(reference?.judgement)
+        || (reference.rootCause != null && !ROOT_CATEGORIES.includes(reference.rootCause))
+        || (reference.slump != null && !Number.isFinite(reference.slump))
+        || (reference.spread != null && !Number.isFinite(reference.spread))) {
+      throw new Error("评估批次号必须唯一，判定、根因及实测字段须符合约定");
+    }
+    ids.add(batch.batchId);
+  }
+  return { source: "external-labelled", provenance, batches };
 }
 
-// ---------- 主流程 ----------
+function summarize(records) {
+  const yTrue = records.map(r => r.truthLabel);
+  const yPred = records.map(r => r.predLabel);
+  const roots = records.filter(r => r.truthRootCause);
+  const measured = records.filter(r => Number.isFinite(r.measuredSlump) && Number.isFinite(r.predSlump));
+  const glm = records.filter(r => r.engine === "glm").length;
+  return {
+    validBatches: records.length,
+    engine: { glm, rule: records.length - glm, glmKeyConfigured: !!process.env.GLM_API_KEY },
+    binary: { ...binaryMetrics(yTrue, yPred, "异常"), matrix: confusionMatrix(BINARY_LABELS, yTrue, yPred) },
+    rootCause: {
+      n: roots.length,
+      ...macroF1(ROOT_CATEGORIES, roots.map(r => r.truthRootCause), roots.map(r => r.predRootCause)),
+      matrix: confusionMatrix(ROOT_CATEGORIES, roots.map(r => r.truthRootCause), roots.map(r => r.predRootCause))
+    },
+    slumpRegression: regressionMetrics(measured.map(r => r.measuredSlump), measured.map(r => r.predSlump)),
+    toolCalls: records.reduce((sum, r) => sum + r.toolCalls, 0),
+    gateOverrides: records.filter(r => r.gateOverrodeDecision).length,
+    meanLatencyMs: records.reduce((sum, r) => sum + r.latencyMs, 0) / Math.max(1, records.length),
+    tokens: records.reduce((sum, r) => sum + r.tokens, 0)
+  };
+}
+
+async function evaluateMode(samples, mode, runQualityAgent) {
+  if (mode !== "rules" && !process.env.GLM_API_KEY) {
+    return { mode, status: "skipped", reason: "GLM_API_KEY 未配置", totalBatches: samples.length };
+  }
+  const records = [];
+  for (const { batch, reference, rules, dbMeta } of samples) {
+    const result = await runQualityAgent(batch, { rules, dbMeta, decisionMode: mode, persistRunLogs: false, simulateLatency: false });
+    const meta = result.decisionMeta;
+    const estimateAvailable = result.predictions.estimateAvailable;
+    records.push({
+      batchId: batch.batchId,
+      truthLabel: reference.judgement,
+      predLabel: result.decision.qualityJudgement === "合格" ? "合格" : "异常",
+      truthRootCause: reference.rootCause ?? null,
+      predRootCause: result.decision.rootCauseCategory,
+      measuredSlump: reference.slump ?? null,
+      predSlump: estimateAvailable ? result.predictions.slump : null,
+      measuredSpread: reference.spread ?? null,
+      predSpread: estimateAvailable ? result.predictions.spread : null,
+      engine: meta.decisionEngine,
+      modelJudgement: meta.modelJudgement,
+      model: meta.glmModel ?? null,
+      gateOverrodeDecision: meta.reviewGateOverrodeDecision,
+      fallbackReason: meta.decisionEngine === "rule-fallback" ? meta.reason : null,
+      evidenceCount: result.decision.keyEvidence.length,
+      toolCalls: meta.toolCalls.length,
+      tokens: meta.tokenUsage?.total_tokens ?? 0,
+      latencyMs: result.runMeta.totalDurationMs
+    });
+  }
+  const metrics = summarize(records);
+  const status = mode === "rules" || metrics.engine.glm === samples.length
+    ? "completed" : metrics.engine.glm ? "partial" : "fallback-only";
+  return { mode, status, totalBatches: samples.length, ...metrics, records };
+}
 
 async function main() {
-  const args = process.argv.slice(2);
-  const limitIdx = args.indexOf("--limit");
-  const limit = limitIdx >= 0 ? parseInt(args[limitIdx + 1], 10) || 0 : 0;
-  const jsonIdx = args.indexOf("--json");
-  const jsonOut = jsonIdx >= 0 ? args[jsonIdx + 1] : null;
+  const { values } = parseArgs({ options: {
+    compare: { type: "boolean" }, mode: { type: "string" }, limit: { type: "string" },
+    dataset: { type: "string" }, json: { type: "string" }
+  } });
+  const mode = values.mode ?? "rules";
+  if (!MODES.includes(mode) || (values.compare && values.mode)) {
+    throw new Error("使用 --compare 或 --mode rules|glm|glm-tools");
+  }
+  const limit = values.limit === undefined ? undefined : Number(values.limit);
+  if (limit !== undefined && (!Number.isInteger(limit) || limit < 1)) throw new Error("--limit 必须为正整数");
 
-  console.log("=".repeat(60));
-  console.log("混凝土质量智能体 离线评估");
-  console.log("=".repeat(60));
+  const dataset = values.dataset
+    ? loadIndependentDataset(values.dataset)
+    : { source: "rule-derived", provenance: "SQLite 五档规则生成样例", batches: listAllBatchIds().slice(0, limit).map(describeDemoBatch) };
+  const samples = dataset.batches.slice(0, limit);
+  const { runQualityAgent } = await import(pathToFileURL(path.join(ROOT, "agent.mjs")).href);
+  const modes = values.compare ? MODES : [mode];
+  const results = {};
+  for (const key of modes) results[key] = await evaluateMode(samples, key, runQualityAgent);
+  const { source, provenance } = dataset;
+  const metadata = { evaluatedAt: new Date().toISOString(), dataset: { source, provenance, sampleCount: samples.length } };
+  let summary = { ...metadata, ...results[mode] };
+  if (values.compare) {
+    const idsWithoutTools = new Set(results.glm.records?.filter(r => r.engine === "glm").map(r => r.batchId));
+    const paired = new Set((results["glm-tools"].records ?? [])
+      .filter(r => r.engine === "glm" && idsWithoutTools.has(r.batchId)).map(r => r.batchId));
+    summary = { ...metadata, groups: results, paired: { n: paired.size, metrics: paired.size
+      ? Object.fromEntries(modes.map(key => [key, summarize(results[key].records.filter(r => paired.has(r.batchId)))]))
+      : null } };
+  }
 
-  const agentUrl = pathToFileURL(path.join(ROOT, "agent.mjs")).href;
-  const { runQualityAgent } = await import(agentUrl);
-
-  const allIds = listAllBatchIds();
-  const batchIds = limit > 0 ? allIds.slice(0, limit) : allIds;
-  console.log(`\n[1] 加载批次列表：共 ${allIds.length} 条，评估 ${batchIds.length} 条\n`);
-
-  const records = [];
-  let glmCount = 0, ruleCount = 0;
-  for (let i = 0; i < batchIds.length; i++) {
-    const batchId = batchIds[i];
-    process.stdout.write(`  (${i + 1}/${batchIds.length}) ${batchId} ... `);
-    try {
-      const payload = loadBatchById(batchId);
-      const batch = payload.batch;
-      const raw = payload.rawRows.productionBatch;
-      // ground truth
-      const truthCaseType = payload.caseType; // qualified / abnormal
-      const truthLabel = truthCaseType === "qualified" ? "合格" : "异常";
-      const truthRootCause = raw.root_cause_category || (truthCaseType === "qualified" ? "none" : "mix_deviation");
-      const measuredSlump = raw.measured_slump;
-      const measuredSpread = raw.measured_spread;
-
-      // 预测（关闭写日志，避免污染 agent_run_logs）
-      const result = await runQualityAgent(batch, {
-        persistRunLogs: false,
-        simulateLatency: false,
-        expectedCaseType: truthCaseType,
-      });
-      const predJudgement = result.decision.qualityJudgement; // "合格" / "异常待确认" / ...
-      const predLabel = predJudgement === "合格" ? "合格" : "异常";
-      const predRootCause = result.ledger.rootCauseCategory || "none";
-      const predSlump = result.predictions.slump;
-      const predSpread = result.predictions.spread;
-      const engine = result.decisionMeta?.decisionEngine || "unknown";
-      if (engine === "glm") glmCount++; else ruleCount++;
-
-      records.push({
-        batchId,
-        truthLabel, predLabel,
-        truthRootCause, predRootCause,
-        measuredSlump, predSlump,
-        measuredSpread, predSpread,
-        engine,
-      });
-      console.log(`${predLabel} (${engine}) — 预测坍落度 ${predSlump}mm / 实测 ${measuredSlump}mm`);
-    } catch (e) {
-      console.log(`ERROR: ${e.message}`);
-      records.push({ batchId, error: e.message });
+  console.log(`评估数据：${provenance}（${source}，${samples.length} 批次）`);
+  for (const [key, result] of Object.entries(results)) {
+    if (result.status === "skipped") {
+      console.log(`${key}: 未运行（${result.reason}）`);
+    } else {
+      console.log(`${key}: ${result.status} · F1 ${result.binary.f1.toFixed(3)} · GLM ${result.engine.glm}/${result.totalBatches} · 工具调用 ${result.toolCalls}`);
     }
   }
-
-  // ---- 汇总 ----
-  const valid = records.filter((r) => !r.error);
-
-  // (a) 合格 / 异常 二分类
-  const yTrueBin = valid.map((r) => r.truthLabel);
-  const yPredBin = valid.map((r) => r.predLabel);
-  const binMetrics = binaryMetrics(yTrueBin, yPredBin, "异常");
-  const binMatrix = confusionMatrix(["合格", "异常"], yTrueBin, yPredBin);
-
-  // (b) 6 类 + none 多分类
-  const yTrueRoot = valid.map((r) => r.truthRootCause);
-  const yPredRoot = valid.map((r) => r.predRootCause);
-  const rootMatrix = confusionMatrix(ROOT_CATEGORIES, yTrueRoot, yPredRoot);
-  const rootMacro = macroF1(ROOT_CATEGORIES, yTrueRoot, yPredRoot);
-
-  // (c) 坍落度回归
-  const slumpReg = regressionMetrics(
-    valid.map((r) => r.measuredSlump).filter((v) => v != null),
-    valid.filter((r) => r.measuredSlump != null).map((r) => r.predSlump)
-  );
-
-  console.log("\n" + "=".repeat(60));
-  console.log("[2] 合格 / 异常 二分类（异常为正类）");
-  console.log("=".repeat(60));
-  printConfusion(binMatrix, ["合格", "异常"]);
-  console.log(`\n  样本数: ${valid.length}`);
-  console.log(`  准确率 Accuracy : ${fmt(binMetrics.accuracy)}`);
-  console.log(`  精确率 Precision: ${fmt(binMetrics.precision)} (TP=${binMetrics.tp} FP=${binMetrics.fp})`);
-  console.log(`  召回率 Recall   : ${fmt(binMetrics.recall)} (FN=${binMetrics.fn} TN=${binMetrics.tn})`);
-  console.log(`  F1              : ${fmt(binMetrics.f1)}`);
-
-  console.log("\n" + "=".repeat(60));
-  console.log("[3] 6 类根因 + none 多分类混淆矩阵");
-  console.log("=".repeat(60));
-  printConfusion(rootMatrix, ROOT_CATEGORIES);
-  console.log(`\n  macro-F1 : ${fmt(rootMacro.macroF1)}`);
-  console.log("  各类别:");
-  for (const c of rootMacro.perClass) {
-    console.log(`    ${c.category.padEnd(20)} support=${c.support}  P=${fmt(c.precision)}  R=${fmt(c.recall)}  F1=${fmt(c.f1)}`);
-  }
-
-  console.log("\n" + "=".repeat(60));
-  console.log("[4] 坍落度预测回归指标");
-  console.log("=".repeat(60));
-  console.log(`  样本数 N : ${slumpReg.n}`);
-  console.log(`  MAE      : ${fmt(slumpReg.mae, 2)} mm`);
-  console.log(`  RMSE     : ${fmt(slumpReg.rmse, 2)} mm`);
-  console.log(`  R²       : ${fmt(slumpReg.r2, 4)}`);
-
-  console.log("\n" + "=".repeat(60));
-  console.log("[5] 研判引擎分布");
-  console.log("=".repeat(60));
-  console.log(`  GLM 调用  : ${glmCount}`);
-  console.log(`  规则降级  : ${ruleCount}`);
-  console.log(`  (GLM_API_KEY ${process.env.GLM_API_KEY ? "已配置" : "未配置 —— 全部走规则降级，仅验证规则引擎可解释性"})`);
-
-  const summary = {
-    evaluatedAt: new Date().toISOString(),
-    totalBatches: batchIds.length,
-    validBatches: valid.length,
-    engine: { glm: glmCount, rule: ruleCount, glmKeyConfigured: !!process.env.GLM_API_KEY },
-    binary: { ...binMetrics, matrix: binMatrix },
-    rootCause: { macroF1: rootMacro.macroF1, perClass: rootMacro.perClass, matrix: rootMatrix },
-    slumpRegression: slumpReg,
-    records: valid,
-  };
-
-  if (jsonOut) {
-    fs.writeFileSync(jsonOut, JSON.stringify(summary, null, 2), "utf-8");
-    console.log(`\n[6] 结果已写入: ${jsonOut}`);
-  }
-  console.log("\n评估完成。");
+  if (values.compare) console.log(`两组 GLM 均完成且可配对的批次：${summary.paired.n}`);
+  if (values.json) fs.writeFileSync(values.json, JSON.stringify(summary, null, 2) + "\n", "utf8");
 }
 
-main().catch((e) => {
-  console.error("评估失败:", e);
-  process.exit(1);
+main().catch(error => {
+  console.error("评估失败:", error.message);
+  process.exitCode = 1;
 });

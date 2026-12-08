@@ -14,7 +14,11 @@
  */
 import { test, describe } from "node:test";
 import { strict as assert } from "node:assert";
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
+import http from "node:http";
+import { promisify } from "node:util";
+import { once } from "node:events";
+import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 import fs from "node:fs";
@@ -144,6 +148,39 @@ describe("runQualityAgent 端到端", () => {
   const batch = payload.batch;
   const dbMeta = { rules: payload.rules, currentPoints: payload.currentPoints, dailyAvgA: payload.dailyAvgA };
 
+  const inputCases = [
+    ["缺失峰值电流", { current: { ...batch.current, peakA: null } }, "data_insufficient"],
+    ["零峰值电流", { current: { ...batch.current, peakA: 0 } }, "data_insufficient"],
+    ["无效峰值电流", { current: { ...batch.current, peakA: "invalid" } }, "data_insufficient"],
+    ["大面积结团", { visual: { ...batch.visual, lumps: "大面积结团" } }, "lump_tight"],
+    ["材料状态异常", { context: { ...batch.context, materialStatus: "异常" } }, "material_abnormal"]
+  ];
+  for (const [label, changes, cause] of inputCases) {
+    test(`${label}触发强制复核`, async () => {
+      const result = await runQualityAgent({ ...batch, ...changes }, {
+        decisionMode: "rules", rules: dbMeta.rules, dbMeta, persistRunLogs: false, simulateLatency: false
+      });
+      assert.equal(result.decision.qualityJudgement, "异常待确认");
+      assert.equal(result.decision.rootCauseCategory, cause);
+      assert.equal(result.decision.riskLevel, "高");
+      if (cause === "data_insufficient") {
+        assert.equal(result.predictions.estimateAvailable, false);
+        assert.ok(result.rules.rangeChecks.every(metric => metric.status === "unavailable"));
+      }
+    });
+  }
+
+  test("低置信度、偏湿原帧分类和推理失败均要求复核", async () => {
+    for (const visualReview of [
+      { status: "inferred", label: "NORMAL", confidence: 0.4, needsReview: true },
+      { status: "inferred", label: "WET", confidence: 0.9, needsReview: false },
+      { status: "unavailable", reason: "缺少与该批次匹配的原始帧" }
+    ]) {
+      const result = await runQualityAgent(batch, { visualReview, decisionMode: "rules", persistRunLogs: false, simulateLatency: false });
+      assert.equal(result.decision.qualityJudgement, "异常待确认");
+    }
+  });
+
   test("合格批次：返回结构完整 + 判定合格 + rootCause=none", async () => {
     const result = await runQualityAgent(batch, {
       rules: dbMeta.rules, dbMeta, expectedCaseType: "qualified",
@@ -200,4 +237,48 @@ describe("空批次边界（与 chaos 互补）", () => {
     assert.equal(result.decision.rootCauseCategory, "data_insufficient");
     assert.equal(result.rules.dataQuality.status, "insufficient");
   });
+});
+
+test("三组对照向测试服务发送不同请求，并保留规则闸门", async t => {
+  const seen = [];
+  const server = http.createServer(async (request, response) => {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const body = JSON.parse(Buffer.concat(chunks).toString());
+    seen.push(body);
+    const calledTool = body.messages.some(message => message.role === "tool");
+    const message = body.tools && !calledTool ? {
+      role: "assistant", tool_calls: [{ id: "fixture-tool", type: "function", function: {
+        name: "get_grade_rules", arguments: JSON.stringify({ concreteGrade: "C30泵送" })
+      } }]
+    } : {
+      role: "assistant", content: JSON.stringify({ qualityJudgement: "合格", riskLevel: "低",
+        keyEvidence: ["测试响应"], rootCause: "测试响应", rootCauseCategory: "none", actionSuggestion: "测试建议" })
+    };
+    response.setHeader("Content-Type", "application/json");
+    response.end(JSON.stringify({ id: "fixture", model: "fixture", choices: [{ message }] }));
+  }).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const directory = fs.mkdtempSync(path.join(tmpdir(), "concrete-comparison-"));
+  t.after(() => {
+    server.close();
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+  const jsonPath = path.join(directory, "comparison.json");
+  await promisify(execFile)(process.execPath, [path.join(ROOT, "evaluate.mjs"), "--compare", "--limit", "2", "--json", jsonPath], {
+    env: { ...process.env, GLM_API_KEY: "fixture-only", GLM_API_BASE: `http://127.0.0.1:${server.address().port}/`, GLM_MODEL: "fixture" },
+    timeout: 15_000
+  });
+  const { groups, paired } = JSON.parse(fs.readFileSync(jsonPath, "utf8"));
+  assert.equal(groups.rules.engine.glm, 0);
+  assert.equal(groups.glm.engine.glm, 2);
+  assert.equal(groups.glm.toolCalls, 0);
+  assert.equal(groups["glm-tools"].engine.glm, 2);
+  assert.equal(groups["glm-tools"].toolCalls, 2);
+  assert.equal(groups["glm-tools"].gateOverrides, 1);
+  assert.equal(groups["glm-tools"].records.find(row => row.batchId.endsWith("-009")).predLabel, "异常");
+  assert.equal(seen.filter(body => !body.tools).length, 2);
+  const toolReplies = seen.flatMap(body => body.messages.filter(message => message.role === "tool"));
+  assert.ok(toolReplies.every(reply => JSON.parse(reply.content).rules.some(rule => rule.metric === "slump")));
+  assert.equal(paired.n, 2);
 });

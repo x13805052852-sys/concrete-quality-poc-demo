@@ -53,7 +53,8 @@ export function insertLedgerRecord(record) {
     "--engine", record.decisionEngine,
     "--glm-model", record.glmModel || "",
     "--glm-latency", String(record.glmLatencyMs ?? ""),
-    "--total-duration", String(record.totalDurationMs ?? "")
+    "--total-duration", String(record.totalDurationMs ?? ""),
+    ...(record.releaseEligible ? ["--release-eligible"] : [])
   ]);
   return payload;
 }
@@ -72,15 +73,13 @@ export function insertHitlAction(action) {
   return payload;
 }
 
-// 更新台账放行状态
-export function updateLedgerReleaseStatus(batchId, status, releasedBy) {
+// 在同一事务中核对当前研判、更新台账并记录操作。
+export function applyHitlAction(action) {
   if (!fs.existsSync(DB_PATH)) return null;
   const payload = runPythonJson(MUTATION_SCRIPT, [
-    "update-release",
+    "apply-hitl",
     "--db", DB_PATH,
-    "--batch-id", batchId,
-    "--status", status,
-    "--released-by", releasedBy || "质检员"
+    "--payload", JSON.stringify(action)
   ]);
   return payload;
 }

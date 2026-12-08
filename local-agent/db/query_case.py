@@ -157,7 +157,10 @@ def list_batches(conn):
     """返回批次列表（轻量，不含特征明细），按生产时间倒序。"""
     rows = conn.execute(
         """
-        SELECT batch_id, case_type, plant, line, concrete_grade, production_time, status,
+        SELECT batch_id, case_type, plant, line, concrete_grade, production_time, status AS sample_status,
+               COALESCE((SELECT release_status FROM quality_ledger
+                         WHERE quality_ledger.batch_id = production_batches.batch_id
+                         ORDER BY id DESC LIMIT 1), '待检') AS status,
                root_cause_category, condition_code, measured_slump, field_judgement,
                retest_required, data_source
         FROM production_batches
@@ -176,6 +179,7 @@ def list_batches(conn):
                 "concreteGrade": r["concrete_grade"],
                 "productionTime": r["production_time"],
                 "status": r.get("status", "待检"),
+                "sampleStatus": r.get("sample_status"),
                 "rootCauseCategory": r.get("root_cause_category"),
                 "conditionCode": r.get("condition_code"),
                 "measuredSlump": r.get("measured_slump"),
