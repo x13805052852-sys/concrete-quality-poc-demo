@@ -2,26 +2,13 @@
 
 ## 项目概述
 
-本场景重点聚焦龙山厂混凝土生产过程中的搅拌状态识别、质量判断和出料放行环节，实现从生产开盘、配合比执行、搅拌过程监测、质检抽检到合格出料或异常处置的连续过程智能化。
+项目演示搅拌过程监测、批次质量研判与人工处置，重点呈现电流、视觉和配比信息如何支持质检员做出放行或复检决定。
 
-## 能力完成度
+## 演示范围
 
-状态定义：**已实现（本地 POC）**表示可在本仓库运行验证；**模拟实现**表示使用合成或预置样例；**接口骨架**表示已有代码结构但尚未完成真实系统联调；**规划中**表示尚未实现。
+这是一个本地运行的 C30 混凝土质量监测 POC。驾驶舱播放预录搅拌视频，并从 SQLite 样例库读取电流时序、视觉特征和配比等批次数据。
 
-| 能力 | 当前数据/来源 | 实现状态 | 可验证证据 | 当前限制 |
-|---|---|---|---|---|
-| 驾驶舱与本地服务 | 预录视频 + SQLite C30规则批次 | 已实现（本地 POC） | `/`、`/api/health`、`/api/run-agent` | 未读取真实产线 |
-| PLC 电流 | SQLite C30规则时序回放；mock 可生成波形 | 模拟实现 | `/api/current-stream`、`plc-adapter.mjs`、自动测试 | 未连接真实 PLC；OPC UA/Modbus 未现场验收 |
-| 视觉特征 | 预录视频 + SQLite C30规则特征 | 模拟实现 | `assets/`、`visual_features` 表、样例报告 | 未部署真实视觉模型；页面不是实时 RTSP 推理 |
-| ERP 配比与库存 | SQLite 样例字段 | 模拟实现 | `/api/db/batch`、`erp-adapter.mjs` | 未连接真实 ERP/MES |
-| 气象、运距与设备状态 | SQLite 静态上下文 | 模拟实现 | `context_features` 表、`context-adapter.mjs` | 未连接真实天气、调度或设备接口 |
-| 四项指标预测 | C30五档规则识别与分段插值 | 已实现（本地 POC） | `model-params.json`、`evaluate.mjs` | 未使用真实产线数据完成标定 |
-| GLM 质量研判 | 配置 API Key 时调用 GLM；否则规则降级 | 已实现（本地 POC） | `agent.mjs`、调用日志、评估结果 | GLM 只生成研判与建议，不拥有最终放行权 |
-| HITL 与台账 | SQLite 台账和调整效果模拟 | 已实现（本地 POC） | `/api/hitl-action`、`/api/execute-action`、`quality_ledger` | 未连接生产控制系统，不执行真实补水、停机或放行 |
-| OPC UA/Modbus、REST/MES、RTSP/ONVIF | adapter 中的协议实现与配置入口 | 接口骨架 | `local-agent/adapters/` | 需安装依赖、对接真实点位并完成现场联调验收 |
-| 生产监控、权限与告警 | 无 | 规划中 | 无 | 尚未实现生产级鉴权、监控、告警和回滚 |
-
-驾驶舱会同时显示来源标识：`MIXED` 表示页面组合预录视频与 SQLite 规则批次；`SQLITE` 表示后端读取本地样例库；`MOCK` 表示适配器生成模拟数据；`REAL-CONFIG` 仅表示已选择真实协议 backend，不代表已经完成现场验收。Excel/JSON 内的 `RULE_DERIVED` 是规则驱动数据标识。
+Agent 根据批次数据和 C30 规则预测工作性指标，给出质量判定及处置建议。默认使用本地规则引擎，也可配置 GLM。放行确认、异常调整和台账归档均在本地演示环境中完成。
 
 ## 文件结构
 
@@ -249,7 +236,7 @@ node local-agent/benchmark.mjs --concurrency 1,5,10
 - `local-agent/reports/latest-abnormal-result.json`：异常批次完整输出
 - `local-agent/quality-agent-evidence.html`：可截图的浏览器证据页
 
-边界说明：`adapters/` 已提供 4 路统一接口和部分协议代码骨架，当前可验证主链路仍以 SQLite/mock 数据为主。OPC UA、Modbus、REST、RTSP、ONVIF、天气、调度和 MES 等真实接入尚未完成现场验证，不能仅通过安装依赖和配置环境变量视为生产可用。GLM 在配置 API Key 时可调用，失败时明确降级到规则研判；`/api/execute-action` 验证的是调整效果模拟与二次研判，不会执行真实生产控制动作。
+设备与业务系统的适配代码见 [数据适配器](local-agent/adapters/)。本地启动使用样例数据，协议接入需在现场独立联调。
 
 ## 离线评估（`local-agent/evaluate.mjs`）
 
