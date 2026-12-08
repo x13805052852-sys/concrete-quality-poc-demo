@@ -301,7 +301,7 @@ async function handleRunAgent(req, res, url) {
 
 function serveStatic(req, res, url) {
   let pathname = decodeURIComponent(url.pathname);
-  if (pathname === "/") pathname = "/concrete-quality-poc-demo.html";
+  if (pathname === "/") pathname = "/cockpit-a.html";
 
   const requestedPath = path.normalize(path.join(__dirname, pathname));
   if (!requestedPath.startsWith(__dirname)) {
@@ -353,7 +353,7 @@ const server = http.createServer(async (req, res) => {
       sendJson(res, 200, {
         ok: true,
         service: "quality-agent-local-server",
-        cockpit: "/concrete-quality-poc-demo.html",
+        cockpit: "/cockpit-a.html",
         backendConsole: "/backend-console.html",
         agent: "local-agent/agent.mjs",
         database: {

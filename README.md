@@ -1,81 +1,54 @@
-# 场景一：混凝土生产质量监测方案架构
+# C30 混凝土质量监测
 
-## 项目概述
+## 项目介绍
 
-项目演示搅拌过程监测、批次质量研判与人工处置，重点呈现电流、视觉和配比信息如何支持质检员做出放行或复检决定。
+这个项目源于搅拌站出料前的一个质检问题：**发现搅拌状态异常后，质检员凭什么决定这批混凝土可以放行，还是应该复检？** 原方案梳理了两个具体问题。现场对料况的判断依赖经验，搅拌画面、电流时序、配比和计量数据又分散在不同环节，出了异常很难把判断依据串起来。项目从这个环节切入，做了一套 C30 批次质检原型。
 
-## 驾驶舱演示
+[![场景一：混凝土生产质量监测方案架构](docs/demo/project-overview.png)](docs/demo/project-overview.png)
 
-![A 版驾驶舱正常批次](docs/demo/NORMAL.png)
+*原始方案图涵盖数据采集、特征提取、模型分析和决策输出。点击查看原图。*
 
-[偏干告警](docs/demo/DRY.png) · [偏湿告警](docs/demo/WET.png)
+A 版把方案落在出料前的四步流程上：
 
-截图来自已验收的 A 版本地演示，包含正常抽检、偏干告警和偏湿转人工三条流程。当前仓库默认入口是下方启动说明对应的版本。
+1. **采集批次数据。** 将搅拌画面、电流时序、配比和计量等信息放到同一批次下查看。
+2. **触发复核。** 正常批次按时抽检，电流持续越界时打开正面标注图，辅助核对偏干、偏湿和局部结团。
+3. **生成研判。** Agent 结合电流特征、视觉样例和 C30 工况规则，给出工作性指标估计、质量判定和处置建议。
+4. **人工确认。** 质检员核对依据后确认放行、授权模拟调整或转人工复检，系统将结果写入批次台账。
 
-## 快速启动
+方案图中的强度风险预测属于后续扩展。当前 Demo 实现并验证的是 C30 搅拌观察、工作性研判和人工处置记录。
 
-在仓库根目录运行 `node server.mjs`，然后打开 [本地驾驶舱](http://127.0.0.1:8787/)。需要 Node.js 和 Python 3，仓库自带 SQLite 样例库。
+## 三个演示场景
 
-## 演示范围
+| NORMAL · 正常抽检 | DRY · 偏干告警 | WET · 偏湿告警 |
+| :--- | :--- | :--- |
+| <a href="docs/demo/NORMAL.png"><img src="docs/demo/NORMAL.png" alt="正常批次的抽检画面与放行确认" width="400"></a> | <a href="docs/demo/DRY.png"><img src="docs/demo/DRY.png" alt="偏干批次的料团框与异常处置窗口" width="400"></a> | <a href="docs/demo/WET.png"><img src="docs/demo/WET.png" alt="偏湿批次的标注图与暂停放行提示" width="400"></a> |
+| 电流稳定时，系统定时弹出正面标注图。批次研判通过后，质检员确认放行，台账记录为「已放行」。 | 电流持续偏高时，系统弹出偏干告警。点开正面图可核对 6 个疑似料团框的位置和尺寸，再决定是否转人工。 | 电流持续偏低时，系统弹出偏湿告警。正面图标出两个偏湿候选区，质检员可暂停放行并转人工复检。 |
+| 演示批次 `C30-20260827-010` | 演示批次 `C30-20260827-009` | 演示批次 `C30-20260827-007` |
 
-驾驶舱使用预录画面和 C30 样例批次。Agent 根据批次特征和规则给出研判与处置建议，质检确认和台账记录在本地演示环境中完成。
+## 快速开始
 
-## 文件结构
+需要 Node.js 22+ 和 Python 3。在项目根目录运行：
 
-```
-concrete-quality-poc-demo/
-├── concrete-quality-poc-demo.html     # 受控型质量Agent驾驶舱（主界面）
-├── backend-console.html               # 后台运行日志（Agent ReAct推理/适配层/工具调用）
-├── server.mjs                         # 本地前后端联动服务（HTTP API）
-├── CONTEXT.md                         # 术语表与边界口径
-├── data/
-│   ├── C30质量规则数据集.xlsx          # 300条C30批次、五档规则与字段说明
-│   └── c30-rule-dataset.json          # SQLite建库使用的同源结构化数据
-├── assets/                            # 视频资源文件夹
-│   ├── mixer-interior.mp4             # 搅拌机内部视角
-│   ├── mixer-discharge.mp4            # 卸料视角
-│   └── manual-monitor.mp4             # 人工监测视角
-├── local-agent/                        # 本地Agent验证链路
-│   ├── agent.mjs                       # Agent主流程（5节点 + ReAct工具调用循环）
-│   ├── agent-tools.mjs                 # Agent工具定义与执行器（4个function calling工具）
-│   ├── model-params.json               # 预测模型参数（由calibrate.py标定，agent.mjs加载）
-│   ├── calibrate.py                    # 模型标定脚本（最小二乘拟合，读实测列，覆盖model-params.json）
-│   ├── evaluate.mjs                    # 离线评估脚本（300批次混淆矩阵 + macro-F1 + MAE/RMSE/R²）
-│   ├── chaos.mjs                       # 混沌测试（6类故障注入：GLM失效/特征缺失/空批次降级）
-│   ├── benchmark.mjs                   # 并发性能基准（P50/P95/吞吐，并发1/5/10）
-│   ├── test.mjs                        # 单元测试（20断言，Node内置test runner）
-│   ├── env.mjs                         # .env加载（GLM_API_KEY/GLM_MODEL等）
-│   ├── db_client.mjs                   # SQLite操作客户端（台账/HITL/运行日志读写）
-│   ├── adapters/                       # 数据接入适配层（协议无关抽象，支持backend切换）
-│   │   ├── index.mjs                   # 适配层索引 + assembleBatchFromAdapters聚合
-│   │   ├── plc-adapter.mjs             # PLC电流时序（sqlite/mock/opcua/modbus，含订阅骨架）
-│   │   ├── erp-adapter.mjs             # ERP配比与库存（sqlite/mock/rest/mes，含REST对接）
-│   │   ├── vision-adapter.mjs          # 视觉特征（sqlite/mock/rtsp/onvif/cloud，含ffmpeg抽帧）
-│   │   └── context-adapter.mjs         # 气象/运距/设备（sqlite/mock/api，含和风天气+调度）
-│   ├── db/                              # SQLite样例数据库与建库脚本
-│   │   ├── schema.sql                   # 数据库表结构（9张表，含 measured_slump/spread 实测列）
-│   │   ├── seed_demo_db.py              # 从同源JSON生成300条C30样例库
-│   │   ├── query_case.py                # 后端查询脚本
-│   │   ├── mutate.py                    # 数据库写操作（台账/HITL/运行日志/日志清理stats）
-│   │   └── quality-agent-demo.sqlite    # POC样例数据库
-│   ├── quality-agent-evidence.html     # 浏览器证据页
-│   ├── samples/                        # 正常/异常批次输入样例（JSON降级方案）
-│   ├── reports/                        # 运行后生成的质检报告
-│   └── prompts/                        # GLM质量研判节点Prompt
-└── README.md                          # 说明文档
+```bash
+node server.mjs
 ```
 
-## 驾驶舱工作流
+打开 [驾驶舱](http://127.0.0.1:8787/)，在批次下拉框选择前三项之一，点击「开始监测」。
 
-1. 回放批次电流与搅拌画面，汇总配比、视觉和环境特征。
-2. 预测坍落度、扩展度、倒坍时间和浆体富裕度，并生成处置建议。
-3. 质检员确认放行或转人工处理，后台记录研判和台账。
+## 质检工作流
+
+1. **查看批次。** 驾驶舱从 SQLite 样例库加载电流时序、视觉特征、配比、气象、运输和设备信息，同时播放侧面监控回放。
+2. **触发复核。** 正常批次定时抽检。电流持续高于 60 A 或低于 55 A 时，触发异常处置。三个演示批次可打开相应正面图，查看候选框与检测分数。
+3. **生成判定。** Agent 按 C30 工况规则估算坍落度、扩展度、倒坍时间和浆体富裕度，给出质量判定、风险等级与复检建议。
+4. **人工处置。** 质检员确认正常批次放行，或将异常批次转人工复检。经过授权的调整可在本地模拟前后差异。操作、研判与运行日志按批次保存。
 
 ## 技术架构
 
+沿用原技术架构的采集、适配、Agent、模型和处置分层。图中虚线标明产线规划接口及启用 GLM 后的工具调用。A 版使用 SQLite 样例进行研判，电流回放另外驱动驾驶舱的正面复核。
+
 ```mermaid
 graph TD
-    subgraph 数据采集层["数据采集层（产线物理设备）"]
+    subgraph 数据采集层["数据采集层（产线接入目标）"]
         PLC[PLC 搅拌机电流]
         ERP[ERP 配比/库存]
         CAM[搅拌机/卸料摄像头]
@@ -90,9 +63,9 @@ graph TD
     end
 
     subgraph Agent["Agent 主流程 agent.mjs（5节点 + ReAct循环）"]
-        N1[1.输入节点<br/>assembleBatchFromAdapters<br/>6路数据源登记]
-        N2[2.规则判断节点<br/>硬阈值+风险评分]
-        N3[3.GLM质量研判节点<br/>ReAct多轮工具调用]
+        N1[1.输入节点<br/>assembleBatchFromAdapters<br/>登记批次数据来源]
+        N2[2.规则判断节点<br/>C30 阈值、指标估算及风险评分]
+        N3[3.质量研判节点<br/>默认规则 · 可选 GLM 工具调用]
         N4[4.分支与HITL节点<br/>合格/异常分支]
         N5[5.台账归档节点<br/>写quality_ledger]
         N1 --> N2 --> N3 --> N4 --> N5
@@ -106,28 +79,37 @@ graph TD
     end
 
     subgraph 模型层["模型层 model-params.json"]
-        MP[坍落度/扩展度/<br/>倒坍时间预测系数<br/>calibrate.py标定]
+        MP["C30 工作性预测参数<br/>坍落度、扩展度、倒坍时间、浆体富裕度"]
     end
 
     subgraph 输出["输出与闭环"]
         LEDGER[(quality_ledger 台账)]
         HITL[HITL人工确认]
-        EXEC[/api/execute-action<br/>闭环调整+重跑研判]
-        COCKPIT[驾驶舱 cockpit]
+        EXEC["独立后端接口<br/>调整模拟与重新研判"]
+        COCKPIT["A 版驾驶舱<br/>侧面视频、正面画中画与批次研判"]
     end
 
-    PLC --> PLC_A
-    ERP --> ERP_A
-    CAM --> VIS_A
-    ENV --> CTX_A
+    DB[("SQLite 样例批次与电流时序")]
+    EVIDENCE["预存正面标注与侧面回放"]
+    TRIGGER["电流回放<br/>正常定时抽检 · 持续越界告警"]
+    FRONT["读取正面标注"]
+
+    PLC -.规划接入.-> PLC_A
+    ERP -.规划接入.-> ERP_A
+    CAM -.规划接入.-> VIS_A
+    ENV -.规划接入.-> CTX_A
+    DB --> N1
+    DB --> TRIGGER --> FRONT --> COCKPIT
+    EVIDENCE --> FRONT
+    EVIDENCE --> COCKPIT
     PLC_A & ERP_A & VIS_A & CTX_A --> N1
     N2 --> MP
     MP --> N2
-    N3 -.工具调用.-> T1 & T2 & T3 & T4
+    N3 -.启用 GLM 时调用.-> T1 & T2 & T3 & T4
     N5 --> LEDGER
-    N4 --> HITL
-    HITL --> EXEC
-    EXEC --> N3
+    N4 --> COCKPIT --> HITL
+    HITL --> LEDGER
+    EXEC --> N2
     LEDGER --> COCKPIT
 
     classDef prod fill:#e1f5e1,stroke:#2e7d2e
@@ -136,71 +118,148 @@ graph TD
     class N3,T1,T2,T3,T4,EXEC prod
 ```
 
-**文字版数据流**（mermaid 不渲染时参考）：
+### 数据接入与批次组织
 
-```
-数据采集层        数据接入适配层           数据预处理层       模型层           决策输出层
-    ↓                ↓                      ↓               ↓               ↓
- 真实产线      adapters/                特征提取          AI预测          GLM Agent
- (PLC/ERP/    plc-adapter              (视觉X1          (坍落度/        (ReAct多轮
-  视频/气象/   erp-adapter               电流X2)          扩展度等)       工具调用)
-  运距/设备)   vision-adapter
-              context-adapter
-                ↓
-        POC: SQLite预采集
-        目标接口: OPC UA/REST API/RTSP
-        （生产接入仍需协议、点位与数据契约联调）
-```
+系统以 `batchId` 作为批次关联键。SQLite 分表保存批次主信息、电流测点、视觉特征、配比和环境上下文，质量规则按混凝土标号匹配。驾驶舱通过 `GET /api/batches` 选择批次，Node.js 服务调用 Python 的 `query_case.py` 读取 SQLite 并组装输入，台账和日志写入由 `mutate.py` 处理。电流、视觉、配比库存和环境四类适配器为输入登记来源，Agent 在 `dataSourceTrace` 中保留这些记录，后台可据此核对本次用了哪些样例数据。[数据库结构](local-agent/db/schema.sql) · [适配层](local-agent/adapters/)
 
-**适配层设计**：4路适配器（plc/erp/vision/context）定义统一接口，降低上层 Agent 对具体协议的依赖。POC 阶段 backend=sqlite 读取样例数据；adapter 文件提供 OPC UA、Modbus、REST、RTSP 等接入骨架和配置入口。切换到真实系统仍需安装依赖、核对点位/字段、补充重试与告警，并完成现场联调验收。
+### C30 规则预测与 Agent 研判
 
-**Agent 工具调用（ReAct）**：GLM 通过 function calling 主动调用 4 个工具：
-- `query_history_batches` — 查同类历史批次（参考历史处置策略）
-- `check_material_inventory` — 查库存状态（判断缺料根因）
-- `simulate_adjustment` — 模拟调整后坍落度变化（辅助处置建议）
-- `get_grade_rules` — 查标号规则阈值（确认判定边界）
+点击「开始监测」时，驾驶舱调用 `POST /api/run-agent`，传入当前批次号。后端结合批次电流和干湿、结团、离析等特征识别 C30 工况，再按规则区间分段插值，生成坍落度、扩展度、倒坍时间和浆体富裕度估计。规则节点将估计值和批次特征对照质量目标，给出风险等级。电流区间有重叠时，干湿与离析等特征帮助区分工况。
 
-每次工具调用记入 `agent_run_logs` 表，推理过程完整可追溯。
+质量数据不足时，系统进入数据质量检查分支，避免默认值被用于放行。常规演示由本地规则给出质量结论和处置建议。配置 GLM 时，研判节点可以查询历史批次、库存和标号规则，或调用调整模拟工具。接口把预测、研判、研判引擎和节点耗时返回给驾驶舱。[Agent 实现](local-agent/agent.mjs) · [C30 参数](local-agent/model-params.json)
 
-**模型适配流程**：`model-params.json` 保存 C30 五档电流与三项工作性区间。Agent 先结合视频干湿、离析、结团状态识别工况，再按电流在区间内的位置进行分段插值。获得可用历史数据后，可用 `calibrate.py` 继续拟合电流—坍落度关系；agent 输出 `modelVersion`/`modelCalibratedAt` 用于版本追溯。
+### 电流回放与正面复核
 
-## 本地Agent验证链路
+批次研判返回后，驾驶舱通过 `GET /api/current-stream?batchId=…` 取得该批次的完整电流样例，逐点绘制曲线。侧面视频在监测区继续播放。正常演示批次约在第 6 秒定时抽检。从回放第 3 秒起，当连续 10 个回放点向同一方向越过 55–60 A 区间，前端进入异常复核。
 
-`local-agent/`用于证明该场景不是单纯的前端页面，而是已经拆成一条可运行的受控型生产质量Agent验证链路。当前链路包括：
+三个演示批次各自关联一张正面标注图。触发复核后，驾驶舱读取对应图片，在侧面视频右下角显示画中画。点击图片可查看局部候选框、尺寸和分数。YOLO 检测和纹理分类在离线实验中产生这些结果，本地演示使用已保存的输出作为复核依据。其他批次持续越界时，若无配对样本，页面提示转人工复检。[视觉训练与评测](docs/vision-model.md)
 
-```text
-输入节点（通过adapters/聚合6路数据源）
-→ 规则判断节点（按标号匹配目标范围）
-→ GLM质量研判节点（ReAct多轮工具调用，可主动调4个工具）
-→ 合格/异常分支与HITL人工确认
-→ 台账归档节点（写入quality_ledger + agent_run_logs）
-```
+### 人工处置与可追溯记录
 
-**数据接入**：输入节点通过 `adapters/index.mjs` 的 `assembleBatchFromAdapters` 为 SQLite 已组装批次登记 4 路适配器来源，生成 `dataSourceTrace`（6 类数据状态 + backend/protocol 元信息）。当前主链路读取本地 SQLite 样例；真实 opcua/rest/rtsp 接入尚需把各 adapter 的读取结果接入批次组装流程并完成联调。
+驾驶舱将批次研判和正面证据一起呈现给质检员。正常批次由人工确认放行；异常批次可以转人工复检，偏湿场景提示暂停放行。后台先记录 Agent 研判，再通过 `POST /api/hitl-action` 保存质检员操作，并按操作更新质量台账。节点日志、研判结论和人工操作分别写入 `agent_run_logs`、`quality_ledger` 和 `hitl_actions`。独立的调整模拟接口可以计算调整前后指标并重新研判。
 
-**ReAct 推理**：GLM 研判节点支持 function calling 多轮循环（最多4轮）。GLM 可主动调用 `query_history_batches`/`check_material_inventory`/`simulate_adjustment`/`get_grade_rules` 4个工具，每次调用记入 `agent_run_logs` 表。响应里返回 `toolCalls`（工具调用记录）和 `reasoningRounds`（推理轮次）。
+**以偏干批次 `C30-20260827-009` 为例**，Agent 先用 SQLite 批次特征给出「异常待确认」。回放电流持续高于 60 A 后，页面弹出偏干告警并展示 PAIR-037 的 6 个候选框。质检员选择转人工后，台账状态更新为「已转人工」。下方后台截图记录了同一批次的研判过程。
 
-**模型标定**：预测系数从 `model-params.json` 加载，`calibrate.py` 标定后覆盖该文件。agent 输出 `predictions.modelVersion`/`modelCalibratedAt` 可追溯。
+## Agent 研判与后台日志
 
-**运行日志**：每次 agent 运行往 `agent_run_logs` 表写 7+ 条日志（每个节点耗时 + 工具调用 + 数据源接入），通过 `/api/agent-run-logs?batchId=xxx` 可查。日志清理用 `mutate.py purge-run-logs --days 7 --vacuum`（生产建议 cron 定时，或接 ELK 后停用）。
+驾驶舱展示批次结论，后台日志记录这条结论是怎么得出的。用同一个批次号可核对数据从哪来、每个节点做了什么、用了哪种研判引擎，以及结果是否写入质量台账。
 
-**HITL 闭环执行**：`/api/execute-action` 端点把"智能体的闭环"坐实 —— 质检员提交调整动作（补水/减水/延长搅拌/调整浆骨比）后，后端调用 `simulate_adjustment` 工具算调整后预测，再用调整后的配比重跑 Agent 研判，返回前后对比（slump 变化、判定变化、根因变化、是否翻盘）。这不再是"记一条 HITL 日志"，而是真正的调整模拟 + 重新研判 + 对比验证闭环。
+[![异常批次 C30-20260827-009 的后台运行日志](docs/demo/agent-backend-log.png)](docs/demo/agent-backend-log.png)
 
-**测试与质量保障**：
-- `test.mjs`（20 项测试）：C30数据规模与分布、model-params 结构、4 适配器 adapterMeta、4 个 Agent 工具、runQualityAgent 端到端、数据不足禁止放行
-- `chaos.mjs`（6 故障用例）：GLM key 失效降级、视觉/电流/配比特征缺失降级、规则缺失用默认、全空批次不崩溃
-- `benchmark.mjs`：在当前运行环境下测量并发 1/5/10 的 P50/P95/吞吐；结果随网络、GLM 配额和是否触发规则降级而变化
-- `.github/workflows/ci-eval.yml`：push 时自动跑测试 + 混沌 + 评估，macro-F1/R²/MAE 守门，指标退化则 CI fail
+*异常批次 C30-20260827-009 的实机记录。样例来自 SQLite，本次由本地规则完成研判，结论为「异常待确认」。点击查看大图。*
 
-### 本地启动
+- **实时后端事件**按时间显示批次请求、SQLite 读取、研判节点的输出和台账归档结果。
+- **Agent 运行日志**可按批次号查询输入、规则判断、质量研判、处置分支和归档各节点的记录与耗时。
+- **批次研判详情**显示所用数据源、研判引擎、风险与处置建议。使用本地规则时显示 0 次工具调用。启用 GLM 后，可查看实际工具调用的名称、参数、耗时和返回结果。
 
-需要 Node.js 和 Python 3。在仓库根目录运行：
+打开[后台日志](http://127.0.0.1:8787/backend-console.html)，点击「触发异常批次」即可复现截图中的查询流程。驾驶舱提交的放行确认、转人工等操作记录可通过台账和处置接口按批次核对。
 
-```bash
-node server.mjs
-```
+## C30 样例规则
 
-打开 [驾驶舱](http://127.0.0.1:8787/) 或 [后台日志](http://127.0.0.1:8787/backend-console.html)。仓库自带 SQLite 样例库。如需重建，可运行 `python3 local-agent/db/seed_demo_db.py`。
+驾驶舱用 55–60 A 作为示例监测区间。下表列出 Agent 五档插值参数，电流落在重叠区间时还需要结合批次的干湿、结团和离析特征识别工况。
+
+| 工况 | 电流（A） | 坍落度（mm） | 扩展度（mm） | 倒坍时间（s） |
+| :--- | ---: | ---: | ---: | ---: |
+| 正常 | 55–60 | 160–200 | 530–570 | 2.5–4.5 |
+| 轻微偏干 | 60–70 | 150–160 | 500–520 | 4.6–5.5 |
+| 严重偏干 | 70–80 | 120–140 | 450–490 | 5.6–7.0 |
+| 轻微偏湿 | 45–55 | 200–210 | 580–610 | 1.8–2.4 |
+| 严重偏湿 | 40–50 | 220–240 | 620–660 | 1.0–1.7 |
+
+规则阈值用于这套 C30 演示，浆体富裕度目标为 ≥15%。区间和计算参数可查阅 [C30 模型参数](local-agent/model-params.json)。
+
+## YOLO 模型工作台
+
+**已核实至少 302 张去重原图参与训练。** 项目从单类料团检测与分割开始，逐步扩展到 NORMAL、DRY、WET 三类，再分别适配侧面和俯视机位。A 版的正面复核窗口展示这些实验导出的标注与预测。
+
+| 代表性任务 | 模型 | 输入尺寸 · Batch | 训练轮次 |
+| :--- | :--- | :--- | :--- |
+| 早期三状态检测 · 100 张原图 | YOLO26n | 640 px · 2 | 120 轮 |
+| 后续俯视料团检测 · 60 张原图 | YOLO26n | 640 px · 12 | 20 轮 |
+| 俯视纹理分类 · 六区采样 | YOLO11n-cls | 224 px · 32 | 第 5 轮提前停止 |
+
+[![后续 YOLO 检测和纹理分类的训练曲线](docs/workbench/training-curves.png)](docs/workbench/training-curves.png)
+
+[早期训练曲线](docs/workbench/history/training-curves-100.png) · [训练迭代与原图统计](docs/vision-training-history.md) · [完整参数与逐轮记录](docs/vision-model.md)
+
+### 训练曲线解读
+
+上图是后续两轮实验的逐轮记录。20 轮俯视检测中，定位损失由 **1.83 降至 1.23**，分类损失由 **2.41 降至 1.27**。该任务在末轮记录的 mAP50 为 **0.725**，评估使用训练原图回看。纹理分类在第 5 轮提前停止，训练损失由 **0.355 降至 0.101**，验证裁片 Top-1 为 **92.6%–96.3%**。整张图的状态表现另见下方 45 张合成盲测。
+
+[![早期 100 张三状态 YOLO26n 的 120 轮训练曲线](docs/workbench/history/training-curves-100.png)](docs/workbench/history/training-curves-100.png)
+
+早期三状态任务的训练损失总体下降，验证 mAP 在中后段仍有波动。归档报告给出的 **20 张内部验证图**结果如下：
+
+| mAP50 | mAP50–95 | Precision | Recall |
+| :--- | :--- | :--- | :--- |
+| 0.3530 | 0.2222 | 0.5052 | 0.3254 |
+
+按这组验证的统计口径，约一半预测框能匹配参考标注，约三分之一的参考目标被找回。后续俯视实验使用了不同样本和划分，指标按各自任务理解。[早期混淆矩阵](docs/workbench/history/confusion-matrix-100.png) · [120 轮训练 CSV](docs/workbench/history/training-results-100.csv)
+
+### 训练结果预览
+
+| NORMAL · 正常 | DRY · 偏干 | WET · 偏湿 |
+| :--- | :--- | :--- |
+| <a href="docs/workbench/history/normal.jpg"><img width="400" src="docs/workbench/history/normal.jpg" alt="早期正常样本预测总览"></a> | <a href="docs/workbench/history/dry.jpg"><img width="400" src="docs/workbench/history/dry.jpg" alt="早期偏干样本预测总览"></a> | <a href="docs/workbench/history/wet.jpg"><img width="400" src="docs/workbench/history/wet.jpg" alt="早期偏湿样本预测总览"></a> |
+
+三列来自同一轮早期三状态模型，按原图状态分组。置信度阈值 **0.15** 时，60 张回看图共输出 **626 个候选框**。点击图片可查看原尺寸预测框。
+
+后续实验的完整图集：
+
+- [60 张料团检测回看](docs/workbench/detection-review/index.html) · 可按状态筛选，查看参考框、旧模型预测、本轮预测及纹理采样。
+- [63 张整图分类对照](docs/workbench/texture-review/index.html) · 逐张查看 45 张合成盲测图与 18 张留出的验证／测试图。
+
+### 训练迭代
+
+| 阶段 | 训练与数据调整 |
+| :--- | :--- |
+| 料团定位 | 先用单类 YOLO26n 做料团检测，再用 36 张图试验实例分割，探索怎样标出料团边界。 |
+| 干湿三分类 | 从偏湿单类加到偏湿／正常双类，最后加入偏干。100 张三状态任务包含 49 张人工标注或复审图、51 张预标注图，共 622 个框。 |
+| 标签复审与复训 | 复查料面边界和状态标签，保留 119 张 CPU 候选实验，以及 112 张、143 张的后续三态任务。早期归档共 15 条任务，13 条完成。 |
+| 机位适配 | 侧面迭代固定 ROI 分类，俯视分别训练料团检测和整图纹理分类。A 版抽检时调取对应的图像及离线预测，用于辅助质检员复核。 |
+
+[查看训练任务逐项划分与 302 张原图统计](docs/vision-training-history.md)
+
+### 完整训练参数
+
+| 配置 | 早期三状态检测 | 后续俯视料团检测 | 俯视纹理分类 |
+| :--- | :--- | :--- | :--- |
+| 模型 | YOLO26n | YOLO26n | YOLO11n-cls |
+| 数据 | 80 张训练 · 20 张验证 | 60 张原图参与训练回看，含裁片与重复采样共 176 条训练输入 | 42 张训练、9 张验证、9 张测试，另加入旧审核框，共 1,620 个训练裁片 |
+| 输入尺寸 · Batch | 640 px · 2 | 640 px · 12 | 224 px · 32 |
+| 配置轮次 · 实际轮次 | 120 · 120 | 20 · 20 | 12 · 5 |
+| 设备 · 随机种子 | CPU · 0 | MPS · 42 | MPS · 42 |
+| 优化器 · 初始学习率配置 | auto · 0.01 | AdamW · 0.0008 | AdamW · 0.0002 |
+| 预热轮次 · 权重衰减 | 3 · 0.0005 | 3 · 0.0005 | 3 · 0.0005 |
+| 冻结层 · 早停耐心值 | 无 · 100 | 6 · 0（关闭） | 8 · 4 |
+| HSV 配置 · 水平翻转 | 0.015／0.7／0.4 · 0.5 | 0.015／0.7／0.4 · 0.5 | 0／0.06／0.12 · 0.5 |
+| 平移 · 缩放 | 0.10 · 0.50 | 0.08 · 0.20 | 0.10 · 0.50 |
+
+完整配置保留训练、验证及导出选项，归档中的本机路径已简化。[早期三状态检测 YAML](docs/workbench/history/training-args-100.yaml) · [俯视料团检测 YAML](docs/workbench/detection-args.yaml) · [纹理分类 YAML](docs/workbench/classification-args.yaml)
+
+## 评估与验证
+
+![45 张合成盲测图上的新旧纹理模型对比](docs/workbench/blind-test.png)
+
+- **YOLO 局部检测**。第 22 批在训练原图回看中，DRY 命中 40 个参考框，同时有 45 个误报。这项结果用于检查漏框和误框。
+- **整图干湿分类**。在 45 张合成盲测图上，新旧模型总一致数均为 29 张。复训后 NORMAL 从 6/15 提升到 13/15，WET 从 8/15 降到 1/15。偏湿误判主要集中在 DRY。
+- **批次规则回测**。300 条 SQLite 规则样例上，合格／异常 F1 为 1.000，坍落度 MAE 为 3.66 mm。可运行 `node local-agent/evaluate.mjs` 复查规则与样例的一致性。[完整评估记录](local-agent/eval-result.json)
+- **端到端演示**。在同一页面连续跑完 NORMAL、DRY、WET。正常确认放行，偏干和偏湿转人工，三条操作均在 SQLite 台账中核对通过。
+
+三个场景共用侧面回放，正面展示各自的标注素材。电流、批次特征与台账由本地 SQLite 提供，Agent 默认使用 C30 规则生成研判和处置建议。[后台日志](http://127.0.0.1:8787/backend-console.html) · [系统架构](docs/architecture.md)
+
+## 接口与项目目录
+
+| 用途 | 入口 |
+| :--- | :--- |
+| 服务与批次 | `GET /api/health`、`GET /api/batches` |
+| 电流时序与批次研判 | `GET /api/current-stream?batchId=…`、`POST /api/run-agent` |
+| 处置记录、台账与日志 | `POST /api/hitl-action`、`GET /api/ledger`、`GET /api/agent-run-logs?batchId=…` |
+| 后端调整模拟 | `POST /api/execute-action`，返回调整前后指标和重新研判结果 |
+
+- [驾驶舱](cockpit-a.html)与[后台页](backend-console.html)由 [Node.js 服务](server.mjs)提供。
+- [Agent 主流程](local-agent/agent.mjs)、[数据适配器](local-agent/adapters/)及 [SQLite 样例数据库](local-agent/db/quality-agent-demo.sqlite)位于 `local-agent/`。
+- 三场景截图在 `docs/demo/`，训练曲线、逐轮 CSV 和完整图集在 `docs/workbench/`。
 
 <details>
 <summary>开发验证命令</summary>
@@ -209,116 +268,50 @@ node server.mjs
 node --test local-agent/test.mjs
 node local-agent/chaos.mjs
 node local-agent/evaluate.mjs
-node local-agent/benchmark.mjs --concurrency 1,5,10
 ```
 
 </details>
 
-运行后会生成：
+## 本地部署
 
-- `local-agent/reports/latest-qualified-result.json`：合格批次完整输出
-- `local-agent/reports/latest-abnormal-result.json`：异常批次完整输出
-- `local-agent/quality-agent-evidence.html`：可截图的浏览器证据页
+### 启动服务
 
-设备与业务系统的适配代码见 [数据适配器](local-agent/adapters/)。本地启动使用样例数据，协议接入需在现场独立联调。
-
-## 离线评估（`local-agent/evaluate.mjs`）
-
-`evaluate.mjs` 遍历 300 条 C30 规则批次，对每条调用 `runQualityAgent`。当前数据集包含 180 条正常、120 条异常，异常覆盖结团偏紧、偏稀离析和干湿异常三类根因。观测值由五档规则约束并加入固定种子扰动，预测值由 Agent 的工况识别和分段插值独立计算。
-
-当前规则引擎结果：
-
-| 指标 | 结果 | 用途 |
-|---|---:|---|
-| 合格/异常 F1 | **1.0000** | 验证五档判定逻辑与数据标签一致 |
-| 已覆盖根因 + none macro-F1 | **1.0000** | 验证三类异常根因映射与正常类 |
-| 坍落度 MAE | **3.66 mm** | 检查规则插值和观测扰动的偏差 |
-| 坍落度 RMSE | **4.40 mm** | 检查较大误差是否失控 |
-| 坍落度 R² | **0.9673** | 检查分段趋势一致性 |
-
-二分类混淆矩阵（异常为正类）：
-
-```
-真实\预测      合格    异常
-合格          180      0
-异常            0    120
-```
-
-这些指标用于证明代码正确执行了规则，不代表真实产线泛化精度。配置 `GLM_API_KEY` 后可以单独评估 GLM 研判；获得可使用的历史批次后，可直接替换观测数据并沿用同一评估脚本验证模型适配度。
-
-
-可检查接口：
-
-```text
-GET  /api/health              # 服务健康 + 4路适配器 + 4个Agent工具 + 模型版本 + 全部端点
-POST /api/run-agent           # 触发Agent运行（含ReAct工具调用记录）
-GET  /api/batches             # 列出所有批次
-GET  /api/db/batch?batchId=   # 查指定批次详情
-GET  /api/db/rules            # 质量规则表
-GET  /api/current-stream      # 电流时序流
-GET  /api/ledger              # 质量台账列表
-GET  /api/hitl-actions?batchId=  # HITL操作记录
-POST /api/hitl-action         # 提交HITL操作（放行/调整/转人工）
-GET  /api/agent-run-logs?batchId=  # Agent运行日志（节点耗时+工具调用+数据源接入）
-GET  /api/events-log          # 实时事件流
-```
-
-后端每次运行会把最新结果写入：
-
-```text
-local-agent/reports/latest-qualified-result.json
-local-agent/reports/latest-abnormal-result.json
-```
-
-面试共享屏幕推荐打开两个页面：
-
-1. `http://127.0.0.1:8787`：驾驶舱，点击合格/异常批次。右侧底部有"数据接入适配层"和"Agent ReAct 推理"面板，展示 4 路适配器状态、工具调用记录、推理轮次、模型版本。
-2. `http://127.0.0.1:8787/backend-console.html`：后台日志，三栏布局：
-   - 左栏：实时事件流 + Agent运行日志（agent_run_logs 表，可按 batchId 查询）
-   - 中栏：Agent ReAct 推理详情（工具调用过程、数据源在线状态、最终判定）
-   - 右栏：数据接入适配层（4路适配器 backend/protocol）+ Agent工具列表 + 模型标定状态 + API端点
-
-访问 `/api/health` 可查看当前 backend、4 路适配器的实现状态、4 个 Agent 工具、模型版本与标定状态及全部 API 端点。列出的 opcua/rest/rtsp 是目标接口选项，不等于已经完成现场接入。
-
-数据库，可以打开：
+准备 Node.js 22 或更新版本，以及带 `sqlite3` 模块的 Python 3。进入包含 `server.mjs` 和 `cockpit-a.html` 的项目根目录，保留 `assets/` 与 `local-agent/`。发布包已附带包含 300 个 C30 演示批次的 SQLite 样例库，解压后即可启动。
 
 ```bash
-sqlite3 local-agent/db/quality-agent-demo.sqlite
-.tables
-select metric,label,min_value,max_value,unit from quality_rules;
-select case_type,batch_id,plant,concrete_grade from production_batches;
+node --version
+python3 -c 'import sqlite3; print(sqlite3.sqlite_version)'
+node server.mjs
 ```
 
-## C30泵送混凝土核心规则
+| 页面 | 本地地址 |
+| :--- | :--- |
+| 质检驾驶舱 | [http://127.0.0.1:8787/](http://127.0.0.1:8787/) |
+| 后台日志与质量台账 | [http://127.0.0.1:8787/backend-console.html](http://127.0.0.1:8787/backend-console.html) |
 
-| 工况 | 电流 | 坍落度 | 扩展度 | 倒坍时间 | 现场判定 |
-|---|---:|---:|---:|---:|---|
-| 正常 | 55–60A | 180±20mm | 530–570mm | 2.5–4.5s | 合格 |
-| 偏干·轻微 | 60–70A | 偏低20–30mm | 500–520mm | 4.6–5.5s | 轻微异常 |
-| 偏干·严重 | 70–80A | 偏低40–60mm | 450–490mm | 5.6–7.0s | 不合格 |
-| 偏稀·轻微 | 45–55A | 偏高20–30mm | 580–610mm | 1.8–2.4s | 轻微异常 |
-| 偏稀·严重 | 40–50A | 偏高40–60mm | 620–660mm | 1.0–1.7s | 不合格 |
+服务默认监听本机的 `127.0.0.1:8787`。端口被占用时，macOS 或 Linux 上可用 `PORT=8799 node server.mjs` 改用 8799，并在访问地址中替换端口。停止服务时按 `Ctrl+C`。
 
-电流区间存在边界重叠，因此 Agent 不仅看电流，还联合视频中的偏干/偏稀、结团和离析状态判断工况。
+### 启动后自检
 
-### 搅拌时间规则
-- 常温(20-25℃)：搅拌90s后电流稳定
-- 冬季(≤10℃)：延长至120-150s
+在另一个终端执行以下命令，先检查服务，再运行一个 NORMAL 批次。
 
-### 质量目标范围
-- 坍落度：160-200mm（180±20mm）
-- 扩展度：530-570mm
-- 倒坍时间：2.5-4.5s
-- 浆体富裕度：≥15%
+```bash
+curl -fsS http://127.0.0.1:8787/api/health
 
-## 使用说明
+curl -fsS http://127.0.0.1:8787/api/run-agent \
+  -H 'Content-Type: application/json' \
+  -d '{"batchId":"C30-20260827-010"}'
+```
 
-1. 打开驾驶舱并点击「开始监测」，观察预录画面、电流回放和批次指标。
-2. 查看 Agent 判定与处置建议。合格批次进入质检确认，异常批次进入人工处置。
-3. 在后台日志中核对批次来源、研判引擎与台账记录。
+健康检查中确认 `ok` 和 `database.exists` 均为 `true`。默认规则模式下，示例批次从 SQLite 读取，研判返回「合格」。随后可到后台页按批次号查看研判日志和台账记录。最新的合格、异常研判结果分别写入 `local-agent/reports/latest-qualified-result.json` 和 `local-agent/reports/latest-abnormal-result.json`。
 
-## 验证目标
+### 可选配置
 
-- 验证电流、视觉样例与配比信息如何汇总到批次研判。
-- 验证异常批次如何进入人工确认及台账归档。
-- 为后续现场验证保留可追踪的批次、规则及处置记录。
+默认启动使用 C30 规则研判。要启用 GLM，在项目根目录的 `.env` 写入以下配置，替换密钥后重启服务。
+
+```dotenv
+GLM_API_KEY=your_api_key
+GLM_MODEL=glm-4
+```
+
+通过 `/api/health` 的 `glm.configured` 检查密钥是否已加载，再从研判响应的 `result.decisionMeta.decisionEngine` 确认该次运行采用的引擎。

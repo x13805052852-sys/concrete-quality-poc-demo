@@ -134,7 +134,7 @@
       <button onclick="triggerCase('qualified')">触发合格批次</button>
       <button onclick="triggerCase('abnormal')">触发异常批次</button>
       <button onclick="loadEvalResult()" style="background:#1a4d2e;">加载评估结果</button>
-      <a href="/concrete-quality-poc-demo.html" target="_blank">打开驾驶舱</a>
+      <a href="/cockpit-a.html" target="_blank">打开驾驶舱</a>
       <div class="pill" id="health">API 检测中</div>
     </div>
   </header>
@@ -159,12 +159,12 @@
     <!-- 中栏：Agent ReAct 推理详情 -->
     <section>
       <div class="section-title">
-        <span>Agent ReAct 推理详情</span>
+        <span>批次研判详情</span>
         <span class="sub" id="reactStatus">未触发</span>
       </div>
       <div class="body" id="reactDetail" style="flex: 1;">
         <div class="muted" style="padding: 20px; text-align: center;">
-          点击上方"触发合格/异常批次"后，这里展示 GLM 的工具调用过程、推理轮次和最终判定。
+          点击上方"触发合格/异常批次"后，这里展示研判引擎、工具调用、推理轮次和最终判定。
         </div>
       </div>
     </section>
@@ -186,12 +186,12 @@
   <!-- 全宽：离线评估结果（混淆矩阵 + macro-F1 + 回归指标） -->
   <section style="margin-top: 8px; max-height: 45vh;">
     <div class="section-title">
-      <span>离线评估结果 <span class="sub">eval-result.json（40 批次，规则引擎基线）</span></span>
+      <span>离线评估结果 <span class="sub">eval-result.json</span></span>
       <span class="sub" id="evalStatus">未加载</span>
     </div>
     <div class="body" id="evalPanel" style="display: flex; gap: 12px; overflow: auto;">
       <div class="muted" style="padding: 20px; text-align: center; flex: 1;">
-        点击工具栏"加载评估结果"读取 local-agent/eval-result.json，展示合格/异常混淆矩阵、6 类根因 macro-F1、坍落度 MAE/RMSE/R²。<br>
+        点击工具栏"加载评估结果"读取 local-agent/eval-result.json，展示合格/异常混淆矩阵、根因 macro-F1、坍落度 MAE/RMSE/R²。<br>
         生成命令：<code style="color:#8ab4f8;">cd local-agent && node evaluate.mjs --json eval-result.json</code>
       </div>
     </div>
@@ -309,9 +309,10 @@
       const toolCalls = meta.toolCalls || result.agentToolCalls || [];
       const rounds = meta.reasoningRounds || result.agentReasoningRounds || 0;
       const engine = meta.decisionEngine || 'unknown';
+      const durationMs = result.runMeta?.totalDurationMs ?? meta.latencyMs ?? 0;
       const engineBadge = engine === 'glm' ? '<span class="badge badge-glm">GLM</span>' : '<span class="badge badge-rule">规则降级</span>';
 
-      $('reactStatus').textContent = `${engine} · ${rounds}轮 · ${toolCalls.length}次工具调用 · ${meta.latencyMs || 0}ms`;
+      $('reactStatus').textContent = `${engine} · ${rounds}轮 · ${toolCalls.length}次工具调用 · ${durationMs}ms`;
 
       // 数据源追踪
       const trace = inputSummary.dataSourceTrace || [];
@@ -329,7 +330,7 @@
 
       // 工具调用记录
       const toolCallsHtml = toolCalls.length === 0
-        ? '<div class="muted" style="padding:8px 10px;">本次推理未调用工具（GLM 直接给出判定）</div>'
+        ? `<div class="muted" style="padding:8px 10px;">${engine === 'glm' ? '本次 GLM 研判未调用工具' : '本次使用本地规则研判，工具调用 0 次'}</div>`
         : toolCalls.map(tc => `
           <div class="tool-call ${tc.ok ? '' : 'failed'}">
             <div class="tc-head">
@@ -355,7 +356,7 @@
       $('reactDetail').innerHTML = `
         <div style="padding:8px 10px;border-bottom:1px solid var(--border);">
           <div style="color:var(--muted);font-size:11px;">批次 <span style="color:var(--blue);">${inputSummary.batchId || '?'}</span> · ${inputSummary.concreteGrade || '?'}</div>
-          <div class="muted" style="font-size:11px;">token: ${meta.tokenUsage ? `in=${meta.tokenUsage.prompt_tokens} out=${meta.tokenUsage.completion_tokens}` : '--'} · 总耗时 ${meta.latencyMs || 0}ms</div>
+          <div class="muted" style="font-size:11px;">token: ${meta.tokenUsage ? `in=${meta.tokenUsage.prompt_tokens} out=${meta.tokenUsage.completion_tokens}` : '--'} · 总耗时 ${durationMs}ms</div>
         </div>
         ${traceHtml}
         <div style="padding:8px 10px;border-bottom:1px solid var(--border);">
@@ -378,7 +379,7 @@
 
     async function triggerCase(caseType) {
       $('eventStatus').textContent = `正在触发 ${caseType} 批次...`;
-      $('reactStatus').textContent = 'GLM 推理中...';
+      $('reactStatus').textContent = '批次研判中...';
       try {
         const res = await fetch('/api/run-agent', {
           method: 'POST',
@@ -434,7 +435,7 @@
         const rootCats = ["lump_tight", "segregation_loose", "mix_deviation", "material_abnormal", "current_abnormal", "drywet_abnormal", "none"];
         const rootHtml = `
           <div style="min-width: 360px; flex: 1;">
-            <div style="color:#8ab4f8; font-weight: 600; margin-bottom: 6px;">6 类根因 + none 多分类 · macro-F1 = <span style="color:${rc.macroF1 > 0.6 ? '#3fb950' : rc.macroF1 > 0.4 ? '#d29922' : '#f85149'};">${rc.macroF1.toFixed(4)}</span></div>
+            <div style="color:#8ab4f8; font-weight: 600; margin-bottom: 6px;">根因分类 · macro-F1 = <span style="color:${rc.macroF1 > 0.6 ? '#3fb950' : rc.macroF1 > 0.4 ? '#d29922' : '#f85149'};">${rc.macroF1.toFixed(4)}</span></div>
             <table style="background: var(--card);">
               <tr style="color:#8b949e;"><th style="text-align:left;">类别</th><th>support</th><th>P</th><th>R</th><th>F1</th></tr>
               ${perClass.map(c => {

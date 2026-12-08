@@ -1,0 +1,64 @@
+{
+  "boxes": [
+    {
+      "className": "lump_dry",
+      "confidence": 0.3377237915992737,
+      "x1": 641,
+      "y1": 654,
+      "x2": 822,
+      "y2": 750
+    },
+    {
+      "className": "lump_dry",
+      "confidence": 0.3075936436653137,
+      "x1": 478,
+      "y1": 317,
+      "x2": 564,
+      "y2": 405
+    },
+    {
+      "className": "lump_dry",
+      "confidence": 0.28904932737350464,
+      "x1": 650,
+      "y1": 341,
+      "x2": 778,
+      "y2": 419
+    },
+    {
+      "className": "lump_dry",
+      "confidence": 0.060841839760541916,
+      "x1": 962,
+      "y1": 163,
+      "x2": 1061,
+      "y2": 223
+    },
+    {
+      "className": "lump_dry",
+      "confidence": 0.036037102341651917,
+      "x1": 970,
+      "y1": 223,
+      "x2": 1113,
+      "y2": 346
+    },
+    {
+      "className": "lump_dry",
+      "confidence": 0.035276737064123154,
+      "x1": 521,
+      "y1": 516,
+      "x2": 665,
+      "y2": 620
+    }
+  ],
+  "texture": {
+    "state": "DRY",
+    "score": 0.650711,
+    "method": "six_roi_mean_probability",
+    "uncertain": false,
+    "flips": 0,
+    "checks": 5,
+    "margin": 0.4329028535479059,
+    "second": "NORMAL",
+    "votes": 5,
+    "sampleCount": 6
+  }
+}

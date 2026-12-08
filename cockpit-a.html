@@ -1,0 +1,3502 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>龙山搅拌站 - 生产质量Agent驾驶舱</title>
+  <style>
+    :root {
+      --bg-dark: #f5f7fa;
+      --bg-panel: #ffffff;
+      --bg-card: #f0f2f5;
+      --border: #e1e4e8;
+      --text: #24292e;
+      --text-muted: #6a737d;
+      --green: #28a745;
+      --green-dim: #28a745;
+      --red: #d73a49;
+      --red-dim: #d73a49;
+      --yellow: #dbab09;
+      --yellow-dim: #dbab09;
+      --blue: #0366d6;
+      --blue-dim: #0366d6;
+      --cyan: #1b9e9e;
+      --orange: #f0883e;
+      --violet: #6f42c1;
+      --shadow: 0 1px 3px rgba(0,0,0,0.08);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg-dark);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+      font-size: 13px;
+    }
+
+    .app { display: flex; flex-direction: column; height: 100vh; }
+
+    /* 顶部状态栏 */
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      height: 48px;
+      background: var(--bg-panel);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .header-left { display: flex; align-items: center; gap: 20px; }
+
+    .logo { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 15px; }
+
+    .logo-icon {
+      width: 28px; height: 28px;
+      background: linear-gradient(135deg, var(--blue-dim), var(--green-dim));
+      border-radius: 6px;
+      display: flex; align-items: center; justify-content: center;
+    }
+
+    .station-info { display: flex; align-items: center; gap: 16px; font-size: 12px; color: var(--text-muted); }
+    .station-info span { display: flex; align-items: center; gap: 4px; }
+
+    .header-right { display: flex; align-items: center; gap: 12px; }
+
+    .datetime { font-family: "SF Mono", Monaco, monospace; font-size: 14px; color: var(--cyan); }
+
+    .btn {
+      padding: 8px 16px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--bg-card);
+      color: var(--text);
+      font-size: 13px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .btn:hover { background: #30363d; }
+
+    .btn-primary { background: var(--green-dim); border-color: var(--green-dim); }
+    .btn-primary:hover { background: #2ea043; }
+
+    /* 主内容区 */
+    .main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 260px 1fr 280px;
+      gap: 1px;
+      background: var(--border);
+      overflow: hidden;
+    }
+
+    .panel { background: var(--bg-panel); display: flex; flex-direction: column; overflow: hidden; }
+
+    .panel-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg-card);
+    }
+
+    .panel-title {
+      font-weight: 600; font-size: 12px;
+      text-transform: uppercase; letter-spacing: 0.5px;
+      color: var(--text-muted);
+    }
+
+    .panel-body { flex: 1; padding: 12px; overflow-y: auto; }
+
+    /* LED指示灯 */
+    .led-row {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 8px 10px;
+      background: var(--bg-dark);
+      border-radius: 4px;
+      margin-bottom: 6px;
+    }
+
+    .led-label { font-size: 12px; color: var(--text-muted); }
+
+    .led {
+      width: 12px; height: 12px;
+      border-radius: 50%;
+      background: #d0d7de;
+      box-shadow: inset 0 1px 2px rgba(0,0,0,0.15);
+    }
+
+    .led.on-green { background: var(--green); box-shadow: 0 0 8px var(--green); }
+    .led.on-red { background: var(--red); box-shadow: 0 0 8px var(--red); animation: blink 1s infinite; }
+    .led.on-yellow { background: var(--yellow); box-shadow: 0 0 8px var(--yellow); }
+    .led.on-blue { background: var(--blue); box-shadow: 0 0 8px var(--blue); }
+
+    @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+
+    /* 数值显示 */
+    .value-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      margin-bottom: 8px;
+      box-shadow: var(--shadow);
+    }
+
+    .value-label { font-size: 11px; color: var(--text-muted); margin-bottom: 4px; }
+    .value-number { font-family: "SF Mono", Monaco, monospace; font-size: 24px; font-weight: 600; color: var(--cyan); }
+    .value-unit { font-size: 12px; color: var(--text-muted); margin-left: 4px; }
+    .value-status { font-size: 11px; margin-top: 4px; }
+    .value-status.ok { color: var(--green); }
+    .value-status.warn { color: var(--yellow); }
+    .value-status.error { color: var(--red); }
+
+    /* 中央监控区 */
+    .center-panel { display: flex; flex-direction: column; overflow: hidden; }
+
+    /* 生产流程步骤 */
+    .process-steps { display: flex; gap: 4px; padding: 10px; background: var(--bg-card); flex-shrink: 0; }
+
+    .step {
+      flex: 1; text-align: center;
+      padding: 6px 4px;
+      background: var(--bg-card);
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .step:hover { border-color: var(--blue); }
+    .step.active { border-color: var(--blue); background: rgba(3, 102, 214, 0.08); }
+    .step.done { border-color: var(--green-dim); background: rgba(40, 167, 69, 0.08); }
+    .step.warn { border-color: var(--yellow); background: rgba(219, 171, 9, 0.1); }
+
+    .step-num { font-size: 10px; color: var(--text-muted); }
+    .step-name { font-size: 11px; font-weight: 600; margin-top: 2px; }
+    .step-status { font-size: 10px; color: var(--text-muted); margin-top: 2px; }
+
+    /* 主内容布局 */
+    .main-content {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1px;
+      background: var(--border);
+      overflow: hidden;
+    }
+
+    .content-panel {
+      background: var(--bg-panel);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .content-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 12px;
+      background: var(--bg-card);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .content-title { font-size: 12px; font-weight: 600; color: var(--text-muted); }
+
+    .content-body { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+
+    /* 视频面板 */
+    .video-area {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      padding: 8px;
+      gap: 8px;
+      overflow: hidden;
+    }
+
+    .video-main-box {
+      flex: 1;
+      position: relative;
+      background: #000;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      overflow: hidden;
+      min-height: 0;
+    }
+
+    .video-main-box.active { border-color: var(--cyan); }
+
+    .video-el {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      background: #111;
+      display: block;
+    }
+
+    .video-fallback {
+      position: absolute;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 16px;
+      color: var(--text);
+      background: rgba(0, 0, 0, 0.72);
+      font-size: 12px;
+      z-index: 5;
+      cursor: pointer;
+    }
+
+    .video-box.video-error .video-fallback,
+    .video-main-box.video-error .video-fallback,
+    .video-sub-box.video-error .video-fallback {
+      display: flex;
+    }
+
+    .video-label {
+      position: absolute;
+      top: 8px; left: 8px;
+      padding: 4px 8px;
+      background: rgba(0,0,0,0.8);
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .video-label.main { color: var(--cyan); border: 1px solid var(--cyan); }
+
+    .rec-dot {
+      width: 8px; height: 8px;
+      background: var(--red);
+      border-radius: 50%;
+      animation: blink 1s infinite;
+    }
+
+    .video-analysis {
+      position: absolute;
+      top: 36px; left: 8px;
+      padding: 8px;
+      background: rgba(0,0,0,0.75);
+      border-radius: 4px;
+      font-size: 11px;
+      max-width: 180px;
+    }
+
+    .analysis-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 3px 0;
+      border-bottom: 1px solid rgba(255,255,255,0.15);
+    }
+
+    .analysis-row:last-child { border-bottom: none; }
+    .analysis-label { color: var(--text-muted); }
+    .analysis-value { font-family: monospace; }
+    .analysis-value.ok { color: var(--green); }
+    .analysis-value.warn { color: var(--yellow); }
+    .analysis-value.error { color: var(--red); }
+
+    .video-info {
+      position: absolute;
+      bottom: 8px; left: 8px; right: 8px;
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      color: var(--text-muted);
+    }
+
+    .detection-box {
+      position: absolute;
+      border: 2px solid var(--cyan);
+      border-radius: 2px;
+      pointer-events: none;
+    }
+
+    .detection-label {
+      position: absolute;
+      top: -18px; left: 0;
+      padding: 2px 6px;
+      background: var(--cyan);
+      color: #000;
+      font-size: 10px;
+      font-weight: 600;
+      border-radius: 2px;
+    }
+
+    /* 小视角区域 */
+    .video-sub-area {
+      display: flex;
+      gap: 8px;
+      height: 100px;
+      flex-shrink: 0;
+    }
+
+    .video-sub-box {
+      flex: 1;
+      position: relative;
+      background: #000;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      overflow: hidden;
+    }
+
+    /* 电流图表区 */
+    .chart-area {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      padding: 8px;
+      gap: 8px;
+      overflow: hidden;
+    }
+
+    .chart-container {
+      flex: 1;
+      position: relative;
+      background: var(--bg-card);
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .chart-canvas { width: 100%; height: 100%; display: block; }
+
+    .chart-overlay {
+      position: absolute;
+      top: 8px; left: 8px; right: 8px;
+      display: flex;
+      justify-content: space-between;
+      pointer-events: none;
+    }
+
+    .chart-badge {
+      padding: 4px 8px;
+      background: rgba(255,255,255,0.85);
+      border-radius: 4px;
+      font-size: 11px;
+      font-family: monospace;
+      border: 1px solid var(--border);
+    }
+
+    .chart-badge.live { color: var(--green); border: 1px solid var(--green-dim); }
+
+    /* 预测指标 */
+    .predict-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .predict-item {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      text-align: center;
+      box-shadow: var(--shadow);
+    }
+
+    .predict-label { font-size: 11px; color: var(--text-muted); }
+    .predict-value { font-family: "SF Mono", Monaco, monospace; font-size: 20px; font-weight: 600; margin: 4px 0; }
+    .predict-target { font-size: 10px; color: var(--text-muted); }
+
+    /* 右侧面板 */
+    .decision-box {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      margin-bottom: 8px;
+      box-shadow: var(--shadow);
+    }
+
+    .decision-box.judged { border-color: var(--green-dim); }
+    .decision-box.warn { border-color: var(--yellow); }
+    .decision-box.error { border-color: var(--red); }
+
+    .decision-title { font-size: 11px; color: var(--text-muted); margin-bottom: 6px; }
+    .decision-result { font-size: 18px; font-weight: 700; }
+    .decision-result.ok { color: var(--green); }
+    .decision-result.warn { color: var(--yellow); }
+    .decision-result.error { color: var(--red); }
+    .decision-detail { font-size: 11px; color: var(--text-muted); margin-top: 6px; line-height: 1.5; }
+
+    /* 数据表格 */
+    .data-table { width: 100%; border-collapse: collapse; font-size: 11px; table-layout: fixed; }
+    .data-table th, .data-table td { padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--border); }
+    .data-table th { color: var(--text-muted); font-weight: 500; background: var(--bg-card); }
+    .data-table td { font-family: "SF Mono", Monaco, monospace; font-size: 11px; }
+
+    /* Agent状态 */
+    .agent-status {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px;
+      background: var(--bg-card);
+      border-radius: 8px;
+      margin-bottom: 8px;
+      box-shadow: var(--shadow);
+    }
+
+    .agent-icon {
+      width: 32px; height: 32px;
+      background: linear-gradient(135deg, var(--violet), var(--blue));
+      border-radius: 6px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 14px;
+    }
+
+    .agent-info { flex: 1; }
+    .agent-name { font-weight: 600; font-size: 12px; }
+    .agent-state { font-size: 11px; color: var(--text-muted); }
+
+    /* 底部操作栏 */
+    .footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      height: 44px;
+      background: var(--bg-panel);
+      border-top: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .footer-left { display: flex; align-items: center; gap: 16px; }
+
+    .status-item { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; }
+    .status-dot.online { background: var(--green); }
+    .status-dot.offline { background: var(--text-muted); }
+
+    .footer-right { display: flex; gap: 8px; }
+
+    .divider { height: 1px; background: var(--border); margin: 10px 0; }
+
+    .text-muted { color: var(--text-muted); }
+    .mono { font-family: "SF Mono", Monaco, monospace; }
+
+    /* 可拖拽日志窗口 */
+    .fixed-log-panel {
+      position: fixed;
+      bottom: 60px;
+      right: 20px;
+      width: 340px;
+      height: 220px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.15);
+      z-index: 1000;
+      display: flex;
+      flex-direction: column;
+      resize: both;
+      overflow: hidden;
+      min-width: 280px;
+      min-height: 150px;
+    }
+
+    .fixed-log-panel.minimized {
+      height: 32px !important;
+      min-height: 32px;
+    }
+
+    .fixed-log-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 6px 10px;
+      background: var(--bg-card);
+      border-bottom: 1px solid var(--border);
+      border-radius: 8px 8px 0 0;
+      flex-shrink: 0;
+      cursor: move;
+      user-select: none;
+    }
+
+    .fixed-log-header:active {
+      background: #e1e4e8;
+    }
+
+    .fixed-log-title {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--cyan);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .log-header-actions {
+      display: flex;
+      gap: 6px;
+    }
+
+    .log-btn {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: none;
+      cursor: pointer;
+      font-size: 9px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: opacity 0.2s;
+    }
+
+    .log-btn:hover { opacity: 0.8; }
+
+    .log-btn-minimize {
+      background: var(--yellow);
+      color: #000;
+    }
+
+    .log-btn-close {
+      background: var(--red);
+      color: #fff;
+    }
+
+    .fixed-log-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 6px;
+    }
+
+    .fixed-log-panel.minimized .fixed-log-body {
+      display: none;
+    }
+
+    .drag-handle {
+      display: inline-block;
+      width: 30px;
+      height: 4px;
+      background: var(--border);
+      border-radius: 2px;
+      margin-right: 8px;
+    }
+
+    .log-item {
+      font-size: 10px;
+      padding: 3px 0;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      gap: 6px;
+    }
+
+    .log-item:last-child { border-bottom: none; }
+    .log-time { color: var(--text-muted); flex-shrink: 0; width: 65px; }
+    .log-text { color: var(--text); }
+    .log-text.success { color: var(--green); }
+    .log-text.warn { color: var(--yellow); }
+    .log-text.error { color: var(--red); }
+
+    /* C30规则卡片 */
+    .rule-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px;
+      margin-bottom: 8px;
+      box-shadow: var(--shadow);
+    }
+
+    .rule-title {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--orange);
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .rule-item {
+      font-size: 10px;
+      padding: 3px 0;
+      color: var(--text-muted);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .rule-item:last-child { border-bottom: none; }
+
+    .rule-highlight {
+      color: var(--cyan);
+      font-family: monospace;
+    }
+
+    /* 持续优化层 */
+    .optimization-card {
+      background: linear-gradient(135deg, rgba(163, 113, 247, 0.1), rgba(88, 166, 255, 0.1));
+      border: 1px solid var(--violet);
+      border-radius: 4px;
+      padding: 8px;
+      margin-bottom: 8px;
+    }
+
+    .opt-title {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--violet);
+      margin-bottom: 6px;
+    }
+
+    .opt-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      padding: 2px 0;
+    }
+
+    .opt-label { color: var(--text-muted); }
+    .opt-value { font-family: monospace; }
+
+    /* 历史数据统计 */
+    .history-stats {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px;
+      margin-bottom: 8px;
+      box-shadow: var(--shadow);
+    }
+
+    .history-title {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--green);
+      margin-bottom: 6px;
+    }
+
+    .stat-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+
+    .stat-item {
+      text-align: center;
+      padding: 6px 4px;
+      background: var(--bg-card);
+      border-radius: 4px;
+    }
+
+    .stat-num {
+      font-family: "SF Mono", monospace;
+      font-size: 16px;
+      font-weight: 600;
+    }
+
+    .stat-num.ok { color: var(--green); }
+    .stat-num.warn { color: var(--yellow); }
+    .stat-num.error { color: var(--red); }
+
+    .stat-label {
+      font-size: 9px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    /* 历史批次列表 */
+    .history-list {
+      max-height: 80px;
+      overflow-y: auto;
+    }
+
+    .history-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      padding: 3px 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .history-row:last-child { border-bottom: none; }
+
+    .history-badge {
+      padding: 1px 4px;
+      border-radius: 2px;
+      font-size: 9px;
+    }
+
+    .history-badge.ok { background: var(--green-dim); color: #fff; }
+    .history-badge.adjusted { background: var(--yellow); color: #fff; }
+
+    /* 弹窗样式 */
+    .modal-overlay {
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(0,0,0,0.7);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+    }
+
+    .modal-overlay.show { display: flex; }
+
+    .modal-box {
+      background: var(--bg-panel);
+      border: 1px solid var(--red);
+      border-radius: 8px;
+      width: 420px;
+      max-width: 90%;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.5);
+    }
+
+    .modal-header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 14px 16px;
+      background: rgba(248, 81, 73, 0.1);
+      border-bottom: 1px solid var(--border);
+      border-radius: 8px 8px 0 0;
+    }
+
+    .modal-icon {
+      width: 32px; height: 32px;
+      background: var(--red-dim);
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+    }
+
+    .modal-title { font-size: 15px; font-weight: 600; color: var(--red); }
+
+    .modal-body { padding: 16px; }
+
+    .modal-reason {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      margin-bottom: 12px;
+    }
+
+    .modal-reason-title { font-size: 11px; color: var(--text-muted); margin-bottom: 8px; }
+
+    .modal-reason-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 0;
+      font-size: 12px;
+    }
+
+    .modal-reason-item::before {
+      content: '✗';
+      color: var(--red);
+      font-weight: bold;
+    }
+
+    .modal-suggestion {
+      background: rgba(88, 166, 255, 0.1);
+      border: 1px solid var(--blue-dim);
+      border-radius: 4px;
+      padding: 10px;
+      font-size: 12px;
+      color: var(--blue);
+    }
+
+    .modal-footer {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      padding: 12px 16px;
+      border-top: 1px solid var(--border);
+    }
+
+    .modal-btn {
+      padding: 8px 20px;
+      border-radius: 6px;
+      font-size: 13px;
+      cursor: pointer;
+      border: none;
+    }
+
+    .modal-btn-cancel {
+      background: var(--bg-card);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .modal-btn-confirm {
+      background: var(--blue-dim);
+      color: #fff;
+    }
+
+    /* 闭环执行状态 */
+    .loop-status {
+      padding: 8px 12px;
+      background: var(--bg-card);
+      border-radius: 4px;
+      margin-bottom: 8px;
+      border-left: 3px solid var(--border);
+    }
+
+    .loop-status.executing { border-left-color: var(--blue); background: rgba(3, 102, 214, 0.06); }
+    .loop-status.success { border-left-color: var(--green); background: rgba(40, 167, 69, 0.06); }
+    .loop-status.adjusting { border-left-color: var(--yellow); background: rgba(219, 171, 9, 0.08); }
+    .loop-status.failed { border-left-color: var(--red); background: rgba(215, 58, 73, 0.06); }
+
+    .loop-title { font-size: 11px; font-weight: 600; margin-bottom: 4px; }
+    .loop-detail { font-size: 10px; color: var(--text-muted); }
+
+    /* 特征详情卡片 */
+    .feature-detail {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px;
+      margin-bottom: 6px;
+      box-shadow: var(--shadow);
+    }
+
+    .feature-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 4px;
+    }
+
+    .feature-name { font-size: 11px; font-weight: 600; }
+    .feature-badge { font-size: 10px; padding: 2px 6px; border-radius: 3px; }
+    .feature-badge.ok { background: var(--green-dim); color: #fff; }
+    .feature-badge.warn { background: var(--yellow); color: #fff; }
+    .feature-badge.error { background: var(--red-dim); color: #fff; }
+
+    .feature-value-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      color: var(--text-muted);
+      padding: 2px 0;
+    }
+
+    .feature-value-row span:last-child { font-family: monospace; color: var(--text); }
+
+    /* 质量台账 */
+    .ledger-section {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px;
+      margin-bottom: 8px;
+      box-shadow: var(--shadow);
+    }
+
+    .ledger-title {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--cyan);
+      margin-bottom: 6px;
+      padding-bottom: 4px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .ledger-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      padding: 3px 0;
+    }
+
+    .ledger-label { color: var(--text-muted); }
+    .ledger-value { font-family: monospace; }
+
+    /* Agent链路 */
+    .agent-chain {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 10px;
+      margin-bottom: 10px;
+    }
+
+    .agent-chain-title {
+      font-size: 11px;
+      color: var(--cyan);
+      font-weight: 600;
+      margin-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .agent-chain-path {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      gap: 4px;
+    }
+
+    .chain-node {
+      min-height: 38px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      border-radius: 6px;
+      padding: 5px 3px;
+      font-size: 10px;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      line-height: 1.25;
+    }
+
+    .chain-node.active {
+      border-color: var(--blue);
+      color: var(--blue);
+      background: rgba(3, 102, 214, 0.08);
+    }
+
+    .chain-node.done {
+      border-color: var(--green);
+      color: var(--green);
+      background: rgba(40, 167, 69, 0.08);
+    }
+
+    .agent-chain-note {
+      margin-top: 8px;
+      font-size: 10px;
+      color: var(--text-muted);
+      line-height: 1.5;
+    }
+
+    .case-actions {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    .batch-select {
+      background: var(--bg-card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 13px;
+      font-family: inherit;
+      cursor: pointer;
+      min-width: 240px;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+
+    .batch-select:hover { border-color: var(--blue); }
+    .batch-select:focus { border-color: var(--blue); }
+    .batch-select option { background: var(--bg-card); color: var(--text); }
+
+    .btn-secondary {
+      background: var(--bg-card);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .btn-secondary:hover {
+      border-color: var(--blue);
+      color: var(--blue);
+    }
+
+    /* Agent运行日志 */
+    .auto-log {
+      max-height: 120px;
+      overflow-y: auto;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px;
+    }
+
+    .log-item {
+      font-size: 10px;
+      padding: 3px 0;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      gap: 6px;
+    }
+
+    .log-item:last-child { border-bottom: none; }
+    .log-time { color: var(--text-muted); flex-shrink: 0; }
+    .log-text { color: var(--text); }
+    .log-text.success { color: var(--green); }
+    .log-text.warn { color: var(--yellow); }
+    .log-text.error { color: var(--red); }
+  
+    .header,.header-left,.header-right,.station-info,.case-actions,.footer,.footer-left {
+      display:flex; flex-wrap:wrap; align-items:center; gap:10px; height:auto;
+    }
+    .header,.footer { padding:12px 16px; }
+    .header-left,.header-right,.case-actions,.panel,.content-panel { min-width:0; }
+    .header-right { flex:1 1 450px; justify-content:flex-end; }
+    .case-actions { flex:1; }
+    #batchSelect { flex:1 1 180px; min-width:0; max-width:100%; height:34px; }
+    .main { grid-template-columns:210px minmax(0,1fr) 275px; gap:10px; padding:10px; background:#edf2f7; min-height:0; }
+    .panel { border-radius:9px; border:1px solid #dce4ed; }
+    .video-el { object-fit:contain; background:#101923; }
+    .predict-row { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .predict-item { min-width:0; }
+    .chart-overlay { flex-wrap:wrap; }
+    .process-steps { overflow-x:auto; flex-shrink:0; }
+    .step { min-width:53px; }
+    .fixed-log-panel { max-width:94vw; }
+    @media(max-width:1340px),(max-height:735px) {
+      html,body { height:auto; overflow:auto; }
+      .app { height:auto; min-height:100vh; }
+      .main { grid-template-columns:minmax(0,1fr) minmax(0,1fr); overflow:visible; }
+      .center-panel { grid-column:1/-1; grid-row:1; }
+      .main-content { flex:none; min-height:455px; }
+      .panel-body { overflow:visible; }
+      .footer { position:static; }
+    }
+    @media(max-width:740px) {
+      .main,.main-content { grid-template-columns:minmax(0,1fr); }
+      .main-content { overflow:visible; }
+      .content-panel { min-height:405px; }
+      .datetime { display:none; }
+      .station-info { gap:7px; }
+      .header-right,.case-actions { width:100%; }
+      .footer-left { overflow:auto; }
+    }
+  
+    #mainAnalysis { display:none !important }
+    .video-sub-area { height:clamp(140px,19vh,210px) }
+    .video-main-box { min-height:220px }
+    .center-panel { overflow:auto }
+    .main-content { min-height:510px; flex-shrink:0 }
+    .video-sub-box .video-label { font-size:12px!important }
+    #inset { position:absolute; right:9px; bottom:9px; z-index:12; width:44%; background:#102231;
+      border:2px solid white; border-radius:7px; overflow:hidden; color:white; box-shadow:0 5px 20px #0007 }
+    #inset img { width:100%; display:block }
+    #inset img[hidden] { display:none }
+    #inset:has(img[hidden]), #insetStatus { display:none }
+    #failModal { justify-content:flex-end; padding:18px; background:#13233722; z-index:2100 }
+    #failModal .modal-box { max-height:94vh; overflow:auto; border-color:#e1e7ed; box-shadow:0 10px 38px #14253636 }
+    @media(min-width:1000px){#inset{z-index:2101}}
+    #frameEvidence { background:#eff6ff; padding:12px; margin:10px 0; line-height:1.7; white-space:pre-line }
+    @media(max-width:850px){#failModal{align-items:flex-end;padding:6px}#failModal .modal-box{max-height:55vh;width:100%;max-width:100%}}
+    @media(max-width:740px){.video-sub-area{height:150px}.main-content{height:auto}}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <!-- 顶部状态栏 -->
+    <header class="header">
+      <div class="header-left">
+        <div class="logo">
+          <div class="logo-icon" id="logoIcon">LS</div>
+          <span id="cockpitTitle">混凝土生产质量Agent驾驶舱</span>
+        </div>
+        <div class="station-info">
+          <span id="operatorInfo">操作员: 质检员</span>
+          <span id="shiftInfo">班次: --</span>
+          <span id="currentBatchInfo">批次: 未选择</span>
+          <span id="currentGradeInfo">标号: --</span>
+          <span id="apiStatus">后台API: 检测中</span>
+          <span><a href="/backend-console.html" target="_blank" style="color:var(--cyan);text-decoration:none;">后台日志</a></span>
+          <span><a href="javascript:void(0)" onclick="openLedgerModal()" style="color:var(--cyan);text-decoration:none;">历史台账</a></span>
+        </div>
+      </div>
+      <div class="header-right">
+        <div class="datetime" id="datetime">--</div>
+        <div class="case-actions">
+          <select id="batchSelect" class="batch-select" title="选择在产批次" onchange="onBatchSelectChange(this.value)">
+            <option value="">加载批次中...</option>
+          </select>
+          <button class="btn btn-primary" id="startBtn" onclick="onStartClick()">开始监测</button>
+          <button class="btn btn-secondary" id="refreshBatchBtn" onclick="loadBatchList()" title="刷新批次队列">↻</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- 主内容 -->
+    <main class="main">
+      <!-- 左侧：数据源状态 -->
+      <div class="panel">
+        <div class="panel-header">
+          <span class="panel-title">数据源状态</span>
+          <span id="dataSourceCount">0/6 在线</span>
+        </div>
+        <div class="panel-body">
+          <div class="led-row">
+            <span class="led-label">搅拌视频</span>
+            <div class="led" id="ledVideo"></div>
+          </div>
+          <div class="led-row">
+            <span class="led-label">卸料视频</span>
+            <div class="led" id="ledVideo2"></div>
+          </div>
+          <div class="divider"></div>
+
+          <div class="value-card">
+            <div class="value-label">实时电流</div>
+            <div>
+              <span class="value-number" id="liveCurrent">--</span>
+              <span class="value-unit">A</span>
+            </div>
+            <div class="value-status" id="currentStatus">--</div>
+          </div>
+          <div class="led-row">
+            <span class="led-label">PLC通讯</span>
+            <div class="led" id="ledPLC"></div>
+          </div>
+          <div class="divider"></div>
+
+          <div class="led-row">
+            <span class="led-label">ERP配比</span>
+            <div class="led" id="ledERP"></div>
+          </div>
+          <div class="value-card">
+            <div class="value-label">水灰比</div>
+            <span class="value-number mono" id="waterCement">--</span>
+          </div>
+          <div class="value-card">
+            <div class="value-label">浆骨比</div>
+            <span class="value-number mono" id="pasteAgg">--</span>
+          </div>
+          <div class="divider"></div>
+
+          <div class="led-row">
+            <span class="led-label">气象站</span>
+            <div class="led" id="ledWeather"></div>
+          </div>
+          <div class="value-card">
+            <div class="value-label">环境温度</div>
+            <span class="value-number mono" id="envTemp">--</span>
+            <span class="value-unit">℃</span>
+          </div>
+          <div class="divider"></div>
+
+          <div class="led-row">
+            <span class="led-label">运距数据</span>
+            <div class="led" id="ledDistance"></div>
+          </div>
+          <div class="value-card">
+            <div class="value-label">运输距离</div>
+            <span class="value-number mono" id="transDist">--</span>
+            <span class="value-unit">km</span>
+          </div>
+          <div class="divider"></div>
+
+          <div class="led-row">
+            <span class="led-label">设备状态</span>
+            <div class="led" id="ledEquip"></div>
+          </div>
+          <div class="value-card">
+            <div class="value-label">搅拌机效率</div>
+            <span class="value-number mono" id="mixerEff">--</span>
+            <span class="value-unit">%</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 中央：主内容 -->
+      <div class="panel center-panel">
+        <!-- Agent执行步骤 -->
+        <div class="process-steps">
+          <div class="step" id="step1"><div class="step-num">01</div><div class="step-name">输入</div><div class="step-status" id="step1Status">等待</div></div>
+          <div class="step" id="step2"><div class="step-num">02</div><div class="step-name">规则</div><div class="step-status" id="step2Status">--</div></div>
+          <div class="step" id="step3"><div class="step-num">03</div><div class="step-name">视觉</div><div class="step-status" id="step3Status">--</div></div>
+          <div class="step" id="step4"><div class="step-num">04</div><div class="step-name">电流</div><div class="step-status" id="step4Status">--</div></div>
+          <div class="step" id="step5"><div class="step-num">05</div><div class="step-name">预测</div><div class="step-status" id="step5Status">--</div></div>
+          <div class="step" id="step6"><div class="step-num">06</div><div class="step-name">GLM</div><div class="step-status" id="step6Status">--</div></div>
+          <div class="step" id="step7"><div class="step-num">07</div><div class="step-name">HITL</div><div class="step-status" id="step7Status">--</div></div>
+          <div class="step" id="step8"><div class="step-num">08</div><div class="step-name">台账</div><div class="step-status" id="step8Status">--</div></div>
+        </div>
+
+        <!-- 主内容：左右布局 -->
+        <div class="main-content">
+          <!-- 左侧：视觉分析 -->
+          <div class="content-panel">
+            <div class="content-header">
+              <span class="content-title">视觉分析</span>
+              <span id="visionStatus">离线</span>
+            </div>
+            <div class="content-body">
+              <div class="video-area">
+                <!-- 主视角：搅拌机内部 -->
+                <div class="video-main-box active" id="mainVideoBox" style="cursor:pointer;" onclick="openVideoDetail('mixer')" title="点击查看搅拌机内部详情">
+                  <video id="videoMain" class="video-el" autoplay muted loop playsinline preload="auto" poster="assets/poster-mixer-interior.png">
+                    <source src="assets/review/side.mp4" type="video/mp4">
+                  </video>
+                  <div class="video-fallback" onclick="event.stopPropagation(); retryVideo('videoMain')">视频加载中或被浏览器拦截<br>点击重试 CAM-01</div>
+                  <a id="inset" hidden href="assets/review/PAIR-005/front_roi.jpg" target="_blank" onclick="event.stopPropagation(); event.preventDefault(); openFrontDetails()" title="查看正面取样参数">
+                    <img id="frontSample" hidden alt="正面六区标注">
+                    <span id="insetStatus" role="status"></span>
+                  </a>
+                  <div class="video-label main"><span class="rec-dot"></span> CAM-01 搅拌机内部</div>
+                  <div class="video-analysis" id="mainAnalysis">
+                    <div class="analysis-row"><span class="analysis-label">浆体均匀度</span><span class="analysis-value ok" id="vaUniformity">--</span></div>
+                    <div class="analysis-row"><span class="analysis-label">离析检测</span><span class="analysis-value ok" id="vaSegregation">--</span></div>
+                    <div class="analysis-row"><span class="analysis-label">流动性</span><span class="analysis-value ok" id="vaFlow">--</span></div>
+                    <div class="analysis-row"><span class="analysis-label">干湿状态</span><span class="analysis-value ok" id="vaDryWet">--</span></div>
+                  </div>
+                  <div class="video-info">
+                    <span id="videoMainTime">--:--:--</span>
+                    <span>侧面回放 · NORMAL</span>
+                  </div>
+                </div>
+
+                <!-- 小视角 -->
+                <div class="video-sub-area">
+                  <div class="video-sub-box" style="cursor:pointer;" onclick="openVideoDetail('discharge')" title="点击查看卸料详情">
+                    <video id="videoDischarge" class="video-el" autoplay muted loop playsinline preload="auto" poster="assets/poster-mixer-discharge.png">
+                      <source src="assets/mixer-discharge.mp4" type="video/mp4">
+                    </video>
+                    <div class="video-fallback" onclick="event.stopPropagation(); retryVideo('videoDischarge')">点击重试 CAM-02</div>
+                    <div class="video-label" style="top:4px;left:4px;padding:2px 6px;font-size:9px;"><span class="rec-dot" style="width:6px;height:6px;"></span> CAM-02 卸料</div>
+                  </div>
+                  <div class="video-sub-box" style="cursor:pointer;" onclick="openVideoDetail('manual')" title="点击查看人工监测详情">
+                    <video id="videoManual" class="video-el" autoplay muted loop playsinline preload="auto" poster="assets/poster-manual-monitor.png">
+                      <source src="assets/manual-monitor.mp4" type="video/mp4">
+                    </video>
+                    <div class="video-fallback" onclick="event.stopPropagation(); retryVideo('videoManual')">点击重试 CAM-03</div>
+                    <div class="video-label" style="top:4px;left:4px;padding:2px 6px;font-size:9px;"><span class="rec-dot" style="width:6px;height:6px;"></span> CAM-03 人工监测</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 右侧：电流实时表 -->
+          <div class="content-panel">
+            <div class="content-header">
+              <span class="content-title">电流实时监测</span>
+              <span id="chartStatus">离线</span>
+            </div>
+            <div class="content-body">
+              <div class="chart-area">
+                <!-- 电流曲线 -->
+                <div class="chart-container" id="chartContainer">
+                  <canvas id="mainChart" class="chart-canvas"></canvas>
+                  <div class="chart-overlay">
+                    <span class="chart-badge live" id="liveBadge">● 离线</span>
+                    <span class="chart-badge">稳态: <span id="stableAmp">--</span>A | 达稳: <span id="stableTime">--</span>s</span>
+                  </div>
+                </div>
+
+                <!-- 预测指标 -->
+                <div class="predict-row">
+                  <div class="predict-item">
+                    <div class="predict-label">坍落度</div>
+                    <div class="predict-value" id="predictSlump">--</div>
+                    <div class="predict-target">目标: 160-210mm</div>
+                  </div>
+                  <div class="predict-item">
+                    <div class="predict-label">扩展度</div>
+                    <div class="predict-value" id="predictSpread">--</div>
+                    <div class="predict-target">目标: 400-550mm</div>
+                  </div>
+                  <div class="predict-item">
+                    <div class="predict-label">倒坍时间</div>
+                    <div class="predict-value" id="predictSlumpTime">--</div>
+                    <div class="predict-target">目标: 3-8s</div>
+                  </div>
+                  <div class="predict-item">
+                    <div class="predict-label">浆体富裕度</div>
+                    <div class="predict-value" id="predictPasteRich">--</div>
+                    <div class="predict-target">目标: ≥15%</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 右侧：决策输出 -->
+      <div class="panel">
+        <div class="panel-header">
+          <span class="panel-title">受控型质量Agent</span>
+          <span id="glmStatus">待判定</span>
+        </div>
+        <div class="panel-body">
+          <div class="agent-status">
+            <div class="agent-icon">AI</div>
+            <div class="agent-info">
+              <div class="agent-name">本地Workflow + GLM研判节点</div>
+              <div class="agent-state" id="agentState">待机中</div>
+            </div>
+          </div>
+
+          <!-- 闭环执行状态 -->
+          <div class="loop-status" id="loopStatus">
+            <div class="loop-title" id="loopTitle">受控闭环状态</div>
+            <div class="loop-detail" id="loopDetail">等待Agent判定；高风险动作保留人工确认</div>
+            <div class="loop-detail" id="agentMode" style="margin-top:2px;font-size:10px;color:var(--text-muted);">待启动</div>
+            <div class="loop-detail" id="agentTraceNote" style="margin-top:4px;">当前为本地验证链路：页面展示真实使用界面，本地Agent负责跑输入、规则、研判、分支和报告输出。</div>
+          </div>
+
+          <!-- 质量台账（置顶：方便快速查看批次身份与放行状态） -->
+          <div class="panel-title" style="margin-bottom:8px">质量台账</div>
+
+          <div class="ledger-section">
+            <div class="ledger-title">基本信息</div>
+            <div class="ledger-row"><span class="ledger-label">车次编号</span><span class="ledger-value" id="lBatchNo">--</span></div>
+            <div class="ledger-row"><span class="ledger-label">混凝土标号</span><span class="ledger-value" id="lGrade">--</span></div>
+            <div class="ledger-row"><span class="ledger-label">生产线</span><span class="ledger-value" id="lLine">--</span></div>
+            <div class="ledger-row"><span class="ledger-label">监测时间</span><span class="ledger-value" id="lTime">--</span></div>
+            <div class="ledger-row"><span class="ledger-label">放行状态</span><span class="ledger-value" id="lReleaseStatus">--</span></div>
+            <div class="ledger-row"><span class="ledger-label">根因类别</span><span class="ledger-value" id="lRootCauseCat">--</span></div>
+          </div>
+
+          <div class="ledger-section">
+            <div class="ledger-title">配比结论</div>
+            <div class="ledger-row"><span class="ledger-label">水灰比(目标/实测)</span><span class="ledger-value" id="lWaterCement">--</span></div>
+            <div class="ledger-row"><span class="ledger-label">浆骨比(目标/实测)</span><span class="ledger-value" id="lPasteAgg">--</span></div>
+            <div class="ledger-row"><span class="ledger-label">执行偏差</span><span class="ledger-value" id="lRatioDev">--</span></div>
+            <div class="ledger-row"><span class="ledger-label">材料状态</span><span class="ledger-value" id="lMaterialStatus">--</span></div>
+          </div>
+
+          <div class="ledger-section">
+            <div class="ledger-title">电流特征</div>
+            <div class="ledger-row"><span class="ledger-label">峰值电流</span><span class="ledger-value" id="lStableAmp">--</span></div>
+            <div class="ledger-row"><span class="ledger-label">本批均值</span><span class="ledger-value" id="lCurrentAvg">--</span></div>
+            <div class="ledger-row"><span class="ledger-label">当日基准</span><span class="ledger-value" id="lDailyAvg">--</span></div>
+            <div class="ledger-row"><span class="ledger-label">达稳时间</span><span class="ledger-value" id="lStableTime">--</span></div>
+            <div class="ledger-row"><span class="ledger-label">波动幅度</span><span class="ledger-value" id="lWave">--</span></div>
+          </div>
+
+          <div class="ledger-section">
+            <div class="ledger-title">视觉结论</div>
+            <div class="ledger-row"><span class="ledger-label">均匀度</span><span class="ledger-value" id="lUniformity">--</span></div>
+            <div class="ledger-row"><span class="ledger-label">离析状态</span><span class="ledger-value" id="lSegregation">--</span></div>
+            <div class="ledger-row"><span class="ledger-label">结团情况</span><span class="ledger-value" id="lLump">--</span></div>
+            <div class="ledger-row"><span class="ledger-label">流动性</span><span class="ledger-value" id="lFlow">--</span></div>
+          </div>
+
+          <div class="ledger-section">
+            <div class="ledger-title">模型预测</div>
+            <div class="ledger-row"><span class="ledger-label">坍落度</span><span class="ledger-value" id="lSlump">--</span></div>
+            <div class="ledger-row"><span class="ledger-label">扩展度</span><span class="ledger-value" id="lSpread">--</span></div>
+            <div class="ledger-row"><span class="ledger-label">倒坍时间</span><span class="ledger-value" id="lSlumpTime">--</span></div>
+            <div class="ledger-row"><span class="ledger-label">浆体富裕度</span><span class="ledger-value" id="lPasteRich">--</span></div>
+          </div>
+
+          <div class="ledger-section">
+            <div class="ledger-title">最终判定</div>
+            <div class="ledger-row"><span class="ledger-label">Agent判定</span><span class="ledger-value" id="lAgentJudge">--</span></div>
+            <div class="ledger-row"><span class="ledger-label">处置策略</span><span class="ledger-value" id="lStrategy">--</span></div>
+            <div class="ledger-row"><span class="ledger-label">人工确认</span><span class="ledger-value" id="lHumanConfirm">--</span></div>
+            <div class="ledger-row"><span class="ledger-label">放行时间</span><span class="ledger-value" id="lReleaseTime">--</span></div>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="decision-box" id="decisionBox">
+            <div class="decision-title">判定结果</div>
+            <div class="decision-result" id="judgeResult">--</div>
+            <div class="decision-detail" id="judgeReason">等待数据融合完成</div>
+          </div>
+
+          <div class="decision-box">
+            <div class="decision-title">根因推断</div>
+            <div class="decision-detail" id="rootCause">--</div>
+          </div>
+
+          <div class="decision-box">
+            <div class="decision-title">处置策略</div>
+            <div class="decision-result" id="strategy">--</div>
+            <div class="decision-detail" id="strategyDetail">--</div>
+          </div>
+
+          <div class="divider"></div>
+
+          <!-- 视觉特征 X1 - 6类完整输出 -->
+          <div class="panel-title" style="margin-bottom:8px">视觉特征 X1 (6类)</div>
+
+          <div class="feature-detail">
+            <div class="feature-header">
+              <span class="feature-name">1. 浆体均匀度</span>
+              <span class="feature-badge" id="fUniformityBadge">--</span>
+            </div>
+            <div class="feature-value-row"><span>均匀度评分</span><span id="fUniformityVal">--</span></div>
+            <div class="feature-value-row"><span>二元判定</span><span id="fUniformityBin">--</span></div>
+          </div>
+
+          <div class="feature-detail">
+            <div class="feature-header">
+              <span class="feature-name">2. 离析状态</span>
+              <span class="feature-badge" id="fSegregationBadge">--</span>
+            </div>
+            <div class="feature-value-row"><span>离析检测</span><span id="fSegregationVal">--</span></div>
+            <div class="feature-value-row"><span>二元判定</span><span id="fSegregationBin">--</span></div>
+          </div>
+
+          <div class="feature-detail">
+            <div class="feature-header">
+              <span class="feature-name">3. 结团/结块</span>
+              <span class="feature-badge" id="fLumpBadge">--</span>
+            </div>
+            <div class="feature-value-row"><span>结团检测</span><span id="fLumpVal">--</span></div>
+            <div class="feature-value-row"><span>二元判定</span><span id="fLumpBin">--</span></div>
+          </div>
+
+          <div class="feature-detail">
+            <div class="feature-header">
+              <span class="feature-name">4. 干湿状态</span>
+              <span class="feature-badge" id="fDryWetBadge">--</span>
+            </div>
+            <div class="feature-value-row"><span>状态判定</span><span id="fDryWetVal">--</span></div>
+            <div class="feature-value-row"><span>偏离程度</span><span id="fDryWetDev">--</span></div>
+          </div>
+
+          <div class="feature-detail">
+            <div class="feature-header">
+              <span class="feature-name">5. 流动性</span>
+              <span class="feature-badge" id="fFlowBadge">--</span>
+            </div>
+            <div class="feature-value-row"><span>流动性评分</span><span id="fFlowVal">--</span></div>
+            <div class="feature-value-row"><span>等级评定</span><span id="fFlowGrade">--</span></div>
+          </div>
+
+          <div class="feature-detail">
+            <div class="feature-header">
+              <span class="feature-name">6. 罐壁挂料</span>
+              <span class="feature-badge" id="fWallBadge">--</span>
+            </div>
+            <div class="feature-value-row"><span>挂料比例</span><span id="fWallVal">--</span></div>
+            <div class="feature-value-row"><span>二元判定</span><span id="fWallBin">--</span></div>
+          </div>
+
+          <div class="divider"></div>
+
+          <!-- 电流特征 X2 - 4类完整输出 -->
+          <div class="panel-title" style="margin-bottom:8px">电流特征 X2 (4类)</div>
+
+          <div class="feature-detail">
+            <div class="feature-header">
+              <span class="feature-name">1. 稳态特征</span>
+              <span class="feature-badge" id="cStableBadge">--</span>
+            </div>
+            <div class="feature-value-row"><span>稳态电流</span><span id="cStableVal">--</span></div>
+            <div class="feature-value-row"><span>稳态持续时间</span><span id="cStableDur">--</span></div>
+            <div class="feature-value-row"><span>判定阈值</span><span id="cStableThresh">--</span></div>
+          </div>
+
+          <div class="feature-detail">
+            <div class="feature-header">
+              <span class="feature-name">2. 峰值特征</span>
+              <span class="feature-badge" id="cPeakBadge">--</span>
+            </div>
+            <div class="feature-value-row"><span>峰值电流</span><span id="cPeakVal">--</span></div>
+            <div class="feature-value-row"><span>谷值电流</span><span id="cValleyVal">--</span></div>
+            <div class="feature-value-row"><span>触发状态</span><span id="cPeakTrigger">--</span></div>
+          </div>
+
+          <div class="feature-detail">
+            <div class="feature-header">
+              <span class="feature-name">3. 延迟特征</span>
+              <span class="feature-badge" id="cDelayBadge">--</span>
+            </div>
+            <div class="feature-value-row"><span>达稳时间</span><span id="cDelayVal">--</span></div>
+            <div class="feature-value-row"><span>季节阈值</span><span id="cDelayThresh">--</span></div>
+            <div class="feature-value-row"><span>是否超时</span><span id="cDelayOver">--</span></div>
+          </div>
+
+          <div class="feature-detail">
+            <div class="feature-header">
+              <span class="feature-name">4. 趋势特征</span>
+              <span class="feature-badge" id="cTrendBadge">--</span>
+            </div>
+            <div class="feature-value-row"><span>波动幅度</span><span id="cWaveVal">--</span></div>
+            <div class="feature-value-row"><span>趋势方向</span><span id="cTrendDir">--</span></div>
+            <div class="feature-value-row"><span>稳定性</span><span id="cTrendStable">--</span></div>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="divider"></div>
+
+          <!-- C30泵送混凝土规则参考 -->
+          <div class="panel-title" style="margin-bottom:8px">C30泵送混凝土规则参考</div>
+
+          <div class="rule-card">
+            <div class="rule-title">电流-坍落度关联规则</div>
+            <div class="rule-item">电流↑<span class="rule-highlight">5A</span> → 坍落度↓<span class="rule-highlight">25mm</span>、扩展度↓<span class="rule-highlight">40-50mm</span></div>
+            <div class="rule-item">电流↓<span class="rule-highlight">5A</span> → 坍落度↑<span class="rule-highlight">25mm</span>、扩展度↑<span class="rule-highlight">40-50mm</span></div>
+            <div class="rule-item">倒坍时间: 电流↑5A → 时间↑<span class="rule-highlight">1-1.5s</span></div>
+          </div>
+
+          <div class="rule-card">
+            <div class="rule-title">搅拌时间规则</div>
+            <div class="rule-item">常温(20-25℃): 搅拌<span class="rule-highlight">90s</span>后电流稳定</div>
+            <div class="rule-item">冬季(≤10℃): 延长至<span class="rule-highlight">120-150s</span></div>
+            <div class="rule-item">剔除启动、投料瞬间波动电流</div>
+          </div>
+
+          <div class="rule-card">
+            <div class="rule-title">质量目标范围</div>
+            <div class="rule-item">坍落度: <span class="rule-highlight">160-210mm</span></div>
+            <div class="rule-item">扩展度: <span class="rule-highlight">400-550mm</span></div>
+            <div class="rule-item">倒坍时间: <span class="rule-highlight">3-8s</span></div>
+            <div class="rule-item">浆体富裕度: <span class="rule-highlight">≥15%</span></div>
+          </div>
+
+          <!-- 数据接入适配层（4路适配器，POC=sqlite，生产切 opcua/rest/rtsp 时 agent 零改动） -->
+          <div class="panel-title" style="margin-bottom:8px;margin-top:12px;">数据接入适配层</div>
+          <div id="adapterPanel" style="display:flex;flex-direction:column;gap:6px;">
+            <div class="rule-item muted" style="font-size:11px;">等待 Agent 运行后显示 4 路数据源接入状态…</div>
+          </div>
+
+          <!-- Agent ReAct 推理（GLM function calling 工具调用过程） -->
+          <div class="panel-title" style="margin-bottom:8px;margin-top:12px;">Agent ReAct 推理</div>
+          <div id="reactPanel" style="display:flex;flex-direction:column;gap:6px;">
+            <div class="rule-item muted" style="font-size:11px;">等待 GLM 推理后显示工具调用记录…</div>
+          </div>
+
+        </div>
+      </div>
+    </main>
+
+    <!-- 可拖拽日志窗口 -->
+    <div class="fixed-log-panel" id="fixedLogPanel" style="display:none;">
+      <div class="fixed-log-header" id="logHeader">
+        <div class="fixed-log-title">
+          <span class="drag-handle"></span>
+          Agent运行日志
+          <span style="font-size:10px;color:var(--text-muted);margin-left:8px" id="logCaseType">案例: --</span>
+        </div>
+        <div class="log-header-actions">
+          <button class="log-btn log-btn-minimize" onclick="toggleLogPanel()" title="最小化">−</button>
+          <button class="log-btn log-btn-close" onclick="closeLogPanel()" title="关闭">×</button>
+        </div>
+      </div>
+      <div class="fixed-log-body" id="autoLog">
+        <div class="log-item"><span class="log-time">--:--:--</span><span class="log-text">等待监测启动...</span></div>
+      </div>
+    </div>
+
+    <!-- 不合格弹窗 -->
+    <div class="modal-overlay" id="failModal">
+      <div class="modal-box">
+        <div class="modal-header">
+          <div class="modal-icon">⚠</div>
+          <span class="modal-title">检测不合格 - 需人工确认</span>
+        </div>
+        <div class="modal-body">
+          <div class="modal-reason">
+            <div class="modal-reason-title">异常指标：</div>
+            <div class="modal-reason-item" id="modalReasonSlump">坍落度: 129mm (目标160-210mm，偏低31mm)</div>
+            <div class="modal-reason-item" id="modalReasonSpread">扩展度: 352mm (目标400-550mm，偏低48mm)</div>
+            <div class="modal-reason-item" id="modalReasonVision">视觉检测: 浆体偏干，均匀度仅62%</div>
+          </div>
+          <div id="frameEvidence"></div><div class="modal-suggestion" id="modalSuggestion">
+            💡 Agent建议：延长搅拌30秒 + 按授权补水2L；质检员确认后重新判定
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="modal-btn modal-btn-cancel" onclick="cancelAdjust()">转人工处理</button>
+          <button class="modal-btn modal-btn-confirm" onclick="confirmAdjust()">授权调整</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 历史台账弹窗 -->
+    <div class="modal-overlay" id="ledgerModal">
+      <div class="modal-box" style="max-width:900px;">
+        <div class="modal-header">
+          <div class="modal-icon" style="background:var(--blue-dim);color:#fff;">账</div>
+          <span class="modal-title">质量台账 - 历史归档记录</span>
+        </div>
+        <div class="modal-body" style="max-height:60vh;overflow:auto;">
+          <div id="ledgerContent" style="color:var(--text-muted);text-align:center;padding:20px;">加载中...</div>
+        </div>
+        <div class="modal-footer">
+          <button class="modal-btn modal-btn-cancel" onclick="closeLedgerModal()">关闭</button>
+          <button class="modal-btn modal-btn-confirm" onclick="loadLedger()">刷新</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 视频详情弹层 -->
+    <div class="modal-overlay" id="videoDetailModal">
+      <div class="modal-box" style="max-width:720px;">
+        <div class="modal-header">
+          <div class="modal-icon" style="background:var(--cyan);color:#fff;">视</div>
+          <span class="modal-title" id="videoDetailTitle">摄像头详情</span>
+        </div>
+        <div class="modal-body" style="max-height:65vh;overflow:auto;" id="videoDetailBody">
+        </div>
+        <div class="modal-footer">
+          <button class="modal-btn modal-btn-cancel" onclick="closeVideoDetail()">关闭</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 底部状态栏 -->
+    <footer class="footer">
+      <div class="footer-left">
+        <div class="status-item">
+          <div class="status-dot" id="statusDot"></div>
+          <span id="statusText">离线</span>
+        </div>
+        <div class="status-item">
+          <span class="text-muted">帧号:</span>
+          <span class="mono" id="frameNo">--</span>
+        </div>
+        <div class="status-item">
+          <span class="text-muted">融合状态:</span>
+          <span id="fusionStatus">--</span>
+        </div>
+      </div>
+      <div class="footer-right">
+        <button class="btn btn-primary" id="approveBtn" onclick="approve()">人工确认放行</button>
+      </div>
+    </footer>
+  </div>
+
+  <dialog id="frontDetails" aria-labelledby="frontDetailsTitle" style="margin:auto;width:min(860px,94vw);max-height:92vh;padding:20px;border:1px solid #dce4ed;border-radius:12px">
+    <h2 id="frontDetailsTitle">正面取样详情</h2>
+    <img id="frontDetailsImage" alt="正面标注大图" style="width:100%;max-height:65vh;object-fit:contain;margin:12px 0">
+    <p id="frontDetailsData" style="white-space:pre-line;line-height:1.65;padding:12px;background:#f5f8fc;border-radius:8px"></p>
+    <form method="dialog" style="margin-top:12px"><button class="btn btn-secondary">关闭</button></form>
+  </dialog>
+  <script>
+    const state = {
+      stage: 0,
+      monitoring: false,
+      streamTick: 0,
+      currentValue: 0,
+      peakDetected: false,
+      chartData: [],
+      maxDataPoints: 200,
+      prediction: { slump: null, spread: null, slumpTime: null, pasteRich: null },
+      decision: { judgment: null, strategy: null, rootCause: null },
+      backendReady: false,
+      agentPayload: null,
+      agentBatch: null,
+      agentResult: null,
+      autoLog: [],
+      envTemp: 22,
+      caseType: 0,  // 0=合格, 1=异常（由后端研判结果决定，不再由按钮预设）
+      manualCaseType: null,
+      selectedBatchId: null,  // 用户从批次队列选择的批次ID
+      batchList: [],  // /api/batches 拉取的批次队列
+      currentSeries: null,  // P2-#2: 后端拉取的真实电流时序点数组
+      totalRuns: 0,  // 总运行次数
+      batchCounter: 72,  // 批次计数器
+      history: [
+        { id: 'LS-C30-071', slump: 186, status: 'ok' },
+        { id: 'LS-C30-070', slump: 192, status: 'ok' },
+        { id: 'LS-C30-069', slump: 175, status: 'adjusted' },
+        { id: 'LS-C30-068', slump: 188, status: 'ok' },
+        { id: 'LS-C30-067', slump: 181, status: 'ok' }
+      ],
+      stats: { total: 847, passRate: 96.8, adjustments: 27 }
+    };
+
+    const $ = id => document.getElementById(id);
+
+    // 拖拽功能
+    let isDragging = false;
+    let dragOffset = { x: 0, y: 0 };
+
+    function initDrag() {
+      const header = $('logHeader');
+      const panel = $('fixedLogPanel');
+
+      header.addEventListener('mousedown', (e) => {
+        if (e.target.classList.contains('log-btn')) return;
+        isDragging = true;
+        const rect = panel.getBoundingClientRect();
+        dragOffset.x = e.clientX - rect.left;
+        dragOffset.y = e.clientY - rect.top;
+        panel.style.transition = 'none';
+      });
+
+      document.addEventListener('mousemove', (e) => {
+        if (!isDragging) return;
+        const panel = $('fixedLogPanel');
+        let newX = e.clientX - dragOffset.x;
+        let newY = e.clientY - dragOffset.y;
+
+        // 边界限制
+        newX = Math.max(0, Math.min(newX, window.innerWidth - panel.offsetWidth));
+        newY = Math.max(0, Math.min(newY, window.innerHeight - panel.offsetHeight));
+
+        panel.style.left = newX + 'px';
+        panel.style.top = newY + 'px';
+        panel.style.right = 'auto';
+        panel.style.bottom = 'auto';
+      });
+
+      document.addEventListener('mouseup', () => {
+        isDragging = false;
+        const panel = $('fixedLogPanel');
+        panel.style.transition = '';
+      });
+    }
+
+    function toggleLogPanel() {
+      const panel = $('fixedLogPanel');
+      panel.classList.toggle('minimized');
+      const btn = panel.querySelector('.log-btn-minimize');
+      btn.textContent = panel.classList.contains('minimized') ? '+' : '−';
+    }
+
+    function closeLogPanel() {
+      $('fixedLogPanel').style.display = 'none';
+    }
+
+    function init() {
+      updateDateTime();
+      setInterval(updateDateTime, 1000);
+      drawChart();
+      initDrag();
+      checkBackendHealth();
+      loadBatchList();
+      updateOperatorInfo();
+      // 强制播放所有视频（绕过部分浏览器对 autoplay 的限制）
+      kickAllVideos();
+    }
+
+    // 显式调用 play()，并在被拒绝时静音后重试
+    function kickAllVideos() {
+      const videos = document.querySelectorAll('video.video-el');
+      videos.forEach(v => {
+        v.muted = true;
+        v.load();
+        v.addEventListener('playing', () => setVideoError(v, false), { once: false });
+        v.addEventListener('canplay', () => setVideoError(v, false), { once: false });
+        v.addEventListener('error', () => setVideoError(v, true), { once: false });
+        const p = v.play();
+        if (p && typeof p.then === 'function') {
+          p.catch(() => {
+            v.muted = true;
+            v.play().catch(() => setVideoError(v, true));
+          });
+        }
+        setTimeout(() => {
+          if (v.readyState < 2 || v.videoWidth === 0) setVideoError(v, true);
+        }, 2200);
+      });
+    }
+
+    function setVideoError(video, hasError) {
+      const box = video.closest('.video-main-box, .video-sub-box');
+      if (!box) return;
+      box.classList.toggle('video-error', hasError);
+    }
+
+    function retryVideo(id) {
+      const video = $(id);
+      if (!video) return;
+      setVideoError(video, false);
+      video.muted = true;
+      video.load();
+      const playPromise = video.play();
+      if (playPromise && typeof playPromise.then === 'function') {
+        playPromise.catch(() => setVideoError(video, true));
+      }
+    }
+
+    // P2-#11: 操作员身份栏 - 根据当前时间判断班次
+    function updateOperatorInfo() {
+      const hour = new Date().getHours();
+      const shift = (hour >= 8 && hour < 20) ? '白班(08:00-20:00)' : '夜班(20:00-08:00)';
+      $('shiftInfo').textContent = `班次: ${shift}`;
+      // 操作员姓名可从 localStorage 读取（模拟登录态），默认"质检员"
+      const operator = localStorage.getItem('operatorName') || '张工';
+      $('operatorInfo').textContent = `操作员: ${operator}`;
+    }
+
+    // P2-#11: 选中批次后更新顶部批次信息
+    function updateBatchInfo(batch) {
+      if (!batch) {
+        $('currentBatchInfo').textContent = '批次: 未选择';
+        $('currentGradeInfo').textContent = '标号: --';
+        return;
+      }
+      $('currentBatchInfo').textContent = `批次: ${batch.batchId}`;
+      $('currentGradeInfo').textContent = `标号: ${batch.concreteGrade}`;
+      // 根据站名更新 logo 和标题
+      const plantShort = (batch.plant || '龙山').replace('搅拌站', '');
+      $('logoIcon').textContent = plantShort.slice(0, 2);
+      $('cockpitTitle').textContent = `${batch.plant} - 生产质量Agent驾驶舱`;
+    }
+
+    // 点击"开始监测"：优先用选中的批次；若没选批次则提示
+    function onStartClick() {
+      if (state.monitoring) return;
+      const select = $('batchSelect');
+      const batchId = select && select.value;
+      if (batchId) {
+        startCaseByBatchId(batchId);
+      } else if (state.batchList.length === 0) {
+        // 批次队列没加载出来，降级到剧本模式
+        addLog('批次队列未加载，降级到剧本模式（合格案例）', 'warn');
+        startCase(0);
+      } else {
+        addLog('请先在批次队列中选择一条批次', 'warn');
+      }
+    }
+
+    // 切换批次下拉框时，实时刷新顶部身份栏的批次/标号信息
+    function onBatchSelectChange(batchId) {
+      if (!batchId) {
+        updateBatchInfo(null);
+        return;
+      }
+      const batch = (state.batchList || []).find(b => b.batchId === batchId);
+      if (batch) updateBatchInfo(batch);
+    }
+
+    function updateDateTime() {
+      $('datetime').textContent = new Date().toLocaleString('zh-CN', { hour12: false });
+    }
+
+    function setLed(id, status) {
+      const el = $(id);
+      el.className = 'led';
+      if (status === 'green') el.classList.add('on-green');
+      else if (status === 'red') el.classList.add('on-red');
+      else if (status === 'yellow') el.classList.add('on-yellow');
+      else if (status === 'blue') el.classList.add('on-blue');
+    }
+
+    function addLog(text, type = '') {
+      const time = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+      state.autoLog.unshift({ time, text, type });
+      if (state.autoLog.length > 30) state.autoLog.pop();
+      renderLog();
+    }
+
+    function renderLog() {
+      const logEl = $('autoLog');
+      logEl.innerHTML = state.autoLog.map(item =>
+        `<div class="log-item"><span class="log-time">${item.time}</span><span class="log-text ${item.type}">${item.text}</span></div>`
+      ).join('');
+    }
+
+    async function checkBackendHealth() {
+      if (location.protocol === 'file:') {
+        $('apiStatus').textContent = '后台API: 需用server打开';
+        $('apiStatus').style.color = 'var(--yellow)';
+        return;
+      }
+
+      try {
+        const response = await fetch('/api/health', { cache: 'no-store' });
+        const payload = await response.json();
+        state.backendReady = Boolean(payload.ok);
+        $('apiStatus').textContent = state.backendReady ? '后台API: 已连接' : '后台API: 异常';
+        $('apiStatus').style.color = state.backendReady ? 'var(--green)' : 'var(--red)';
+      } catch (error) {
+        state.backendReady = false;
+        $('apiStatus').textContent = '后台API: 未连接';
+        $('apiStatus').style.color = 'var(--red)';
+      }
+    }
+
+    function caseNameFromType(caseType) {
+      return caseType === 0 ? 'qualified' : 'abnormal';
+    }
+
+    async function loadBackendAgentResult() {
+      if (location.protocol === 'file:') {
+        addLog('当前用file方式打开，无法联动后台API；使用前端演示数据', 'warn');
+        return null;
+      }
+
+      try {
+        const requestBody = state.selectedBatchId
+          ? { batchId: state.selectedBatchId }
+          : { caseType: caseNameFromType(state.caseType) };
+        addLog(`POST /api/run-agent：请求后台运行agent.mjs ${state.selectedBatchId ? 'batchId=' + state.selectedBatchId : 'case=' + caseNameFromType(state.caseType)}`);
+        const response = await fetch('/api/run-agent', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(requestBody)
+        });
+        const payload = await response.json();
+        if (!response.ok || !payload.ok) throw new Error(payload.error || 'Agent API返回异常');
+
+        state.backendReady = true;
+        state.agentPayload = payload;
+        state.agentBatch = payload.batch;
+        state.agentResult = payload.result;
+        $('apiStatus').textContent = '后台API: 已联动';
+        $('apiStatus').style.color = 'var(--green)';
+
+        const decision = payload.result.decision;
+        const predictions = payload.result.predictions;
+        const meta = payload.result.decisionMeta || {};
+        if (payload.dbMeta) {
+          state.dbMeta = payload.dbMeta;
+          addLog(`SQLite样例库读取: ${payload.dbMeta.batchId} / 电流点${payload.dbMeta.rowCounts.sensorCurrentPoints}条`, 'success');
+        }
+        if (meta.decisionEngine === 'glm') {
+          const tok = meta.tokenUsage ? ` token(in=${meta.tokenUsage.prompt_tokens}/out=${meta.tokenUsage.completion_tokens})` : '';
+          addLog(`GLM研判完成: model=${meta.glmModel} latency=${meta.latencyMs}ms${tok}`, 'success');
+        } else {
+          addLog(`质量研判降级到规则: ${meta.reason || '未知原因'}`, 'warn');
+        }
+        const engineTag = meta.decisionEngine === 'glm' ? `[GLM]` : `[规则降级]`;
+        addLog(`后台Agent返回${engineTag}: ${decision.qualityJudgement} / 风险${decision.riskLevel}`, decision.qualityJudgement === '合格' ? 'success' : 'error');
+        addLog(`后台预测: 坍落度${predictions.slump}mm、扩展度${predictions.spread}mm、倒坍时间${predictions.slumpTime}s`, decision.qualityJudgement === '合格' ? 'success' : 'warn');
+
+        // 节点耗时日志（P1-#6）
+        const nodeTimings = payload.result.nodeTimings || [];
+        if (nodeTimings.length > 0) {
+          const totalMs = payload.result.runMeta?.totalDurationMs ?? '-';
+          const nodeLine = nodeTimings.map(t => `${t.node.replace('节点','')}${t.durationMs}ms`).join(' → ');
+          addLog(`节点链路耗时: ${nodeLine} (合计 ${totalMs}ms)`, '');
+        }
+
+        // 台账归档提示（P1-#8）
+        if (payload.ledger) {
+          addLog(`质量台账已归档: ledgerId=${payload.ledger.ledgerId} 批次=${payload.ledger.batchId}`, 'success');
+        }
+
+        // 渲染数据接入适配层面板（4路适配器 + 6路数据源在线状态）
+        renderAdapterPanel(payload.result);
+        // 渲染 Agent ReAct 推理面板（工具调用记录 + 推理轮次 + 模型版本）
+        renderReactPanel(payload.result);
+
+        $('agentTraceNote').textContent = `后台已运行 local-agent/agent.mjs，研判引擎=${meta.decisionEngine || 'unknown'}，合计耗时=${payload.result.runMeta?.totalDurationMs ?? '-'}ms，台账已归档`;
+        return payload;
+      } catch (error) {
+        state.backendReady = false;
+        state.agentPayload = null;
+        state.agentBatch = null;
+        state.agentResult = null;
+        $('apiStatus').textContent = '后台API: 调用失败';
+        $('apiStatus').style.color = 'var(--red)';
+        addLog(`后台Agent调用失败: ${error.message}；降级为前端演示数据`, 'error');
+        return null;
+      }
+    }
+
+    // 渲染数据接入适配层面板：4路适配器 backend/protocol + 6路数据源在线状态
+    function renderAdapterPanel(result) {
+      const panel = $('adapterPanel');
+      if (!panel) return;
+      const inputSummary = result?.inputSummary || {};
+      const trace = inputSummary.dataSourceTrace || [];
+      const adapterMeta = inputSummary.adapterMeta || [];
+      const online = trace.filter(s => s.ok).length;
+      const total = trace.length;
+
+      // 同步更新顶部数据源在线数（替换原来硬编码的 6/6）
+      const dsCount = $('dataSourceCount');
+      if (dsCount && total > 0) {
+        dsCount.textContent = `${online}/${total} 在线`;
+        dsCount.style.color = online === total ? 'var(--green)' : 'var(--yellow)';
+      }
+
+      // 适配器卡片
+      const adaptersHtml = adapterMeta.map(a => `
+        <div class="rule-card" style="padding:6px 8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="font-size:11px;font-weight:600;color:var(--text);">${a.name}</span>
+            <span style="font-size:10px;padding:1px 6px;border-radius:3px;background:var(--bg-card);color:var(--text-muted);">[${a.backend}]</span>
+          </div>
+          <div style="font-size:10px;color:var(--text-muted);margin-top:2px;">${(a.description || '').slice(0, 70)}</div>
+        </div>
+      `).join('');
+
+      // 数据源在线状态
+      const traceHtml = trace.length === 0 ? '' : `
+        <div class="rule-card" style="padding:6px 8px;">
+          <div style="font-size:11px;font-weight:600;margin-bottom:4px;">数据源在线状态 <span style="color:${online === total ? 'var(--green)' : 'var(--yellow)'};">${online}/${total}</span></div>
+          ${trace.map(t => `
+            <div style="display:flex;justify-content:space-between;font-size:10px;padding:1px 0;">
+              <span>${t.ok ? '✓' : '✗'} ${t.name || t.source}</span>
+              <span style="color:var(--text-muted);">[${t.backend}]</span>
+            </div>
+          `).join('')}
+        </div>
+      `;
+
+      panel.innerHTML = adaptersHtml + traceHtml || '<div class="rule-item muted" style="font-size:11px;">无适配层数据</div>';
+    }
+
+    // 渲染 Agent ReAct 推理面板：工具调用记录 + 推理轮次 + 模型版本
+    function renderReactPanel(result) {
+      const panel = $('reactPanel');
+      if (!panel) return;
+      const meta = result?.decisionMeta || {};
+      const predictions = result?.predictions || {};
+      const toolCalls = meta.toolCalls || result?.agentToolCalls || [];
+      const rounds = meta.reasoningRounds || result?.agentReasoningRounds || 0;
+      const engine = meta.decisionEngine || 'unknown';
+
+      // 推理概览
+      const overviewHtml = `
+        <div class="rule-card" style="padding:6px 8px;">
+          <div style="display:flex;justify-content:space-between;font-size:11px;">
+            <span>引擎: <strong style="color:${engine === 'glm' ? 'var(--blue)' : 'var(--yellow)'};">${engine}</strong></span>
+            <span>轮次: <strong>${rounds}</strong></span>
+            <span>工具调用: <strong>${toolCalls.length}</strong></span>
+          </div>
+          <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--text-muted);margin-top:3px;">
+            <span>耗时 ${meta.latencyMs || 0}ms</span>
+            <span>模型 v${predictions.modelVersion || '?'}</span>
+            <span>${predictions.modelCalibratedAt ? '已标定' : '未标定'}</span>
+          </div>
+          ${meta.tokenUsage ? `<div style="font-size:10px;color:var(--text-muted);margin-top:2px;">token: in=${meta.tokenUsage.prompt_tokens} out=${meta.tokenUsage.completion_tokens}</div>` : ''}
+        </div>
+      `;
+
+      // 工具调用记录
+      const toolCallsHtml = toolCalls.length === 0
+        ? `<div class="rule-card" style="padding:6px 8px;font-size:11px;color:var(--text-muted);">本次工具调用为 0，判定来源见上方引擎信息</div>`
+        : toolCalls.map(tc => `
+          <div class="rule-card" style="padding:6px 8px;border-left:2px solid ${tc.ok ? 'var(--blue)' : 'var(--red)'};">
+            <div style="display:flex;justify-content:space-between;font-size:11px;">
+              <span style="font-weight:600;color:var(--text);">${tc.ok ? '🔧' : '✗'} ${tc.name}</span>
+              <span style="color:var(--text-muted);font-size:10px;">轮${tc.round} · ${tc.durationMs || 0}ms</span>
+            </div>
+            <div style="font-size:10px;color:var(--text-muted);margin-top:2px;word-break:break-all;">参数: ${JSON.stringify(tc.args || {})}</div>
+            ${tc.ok ? `<div style="font-size:10px;margin-top:2px;word-break:break-all;color:var(--text);">→ ${JSON.stringify(tc.result || {}).slice(0, 120)}</div>` : ''}
+          </div>
+        `).join('');
+
+      panel.innerHTML = overviewHtml + toolCallsHtml;
+    }
+
+    function getAgentPredictions() {
+      const p = state.agentResult?.predictions;
+      if (p) {
+        return {
+          slump: p.slump,
+          spread: p.spread,
+          slumpTime: p.slumpTime,
+          pasteRich: p.pasteRichness
+        };
+      }
+
+      return state.caseType === 0
+        ? { slump: 185, spread: 461, slumpTime: 5.3, pasteRich: 17.9 }
+        : { slump: 129, spread: 352, slumpTime: 8.2, pasteRich: 12.0 };
+    }
+
+    function isAgentQualified() {
+      if (state.agentResult) return state.agentResult.decision.qualityJudgement === '合格';
+      return state.caseType === 0;
+    }
+
+    function updateHistory(isAdjusted = false) {
+      // 更新批次编号
+      if (!state.agentBatch) state.batchCounter++;
+      const batchId = state.agentBatch?.batchId || `LS-C30-${String(state.batchCounter).padStart(3, '0')}`;
+
+      // 添加到历史记录
+      const slump = state.prediction.slump ?? (state.caseType === 0 ? 185 : 178);
+      state.history.unshift({
+        id: batchId,
+        slump: slump,
+        status: isAdjusted ? 'adjusted' : 'ok'
+      });
+
+      // 只保留最近5条
+      if (state.history.length > 5) state.history.pop();
+
+      // 更新统计
+      state.stats.total++;
+      if (isAdjusted) state.stats.adjustments++;
+      else {
+        // 重新计算合格率
+        const passCount = state.history.filter(h => h.status === 'ok').length;
+        state.stats.passRate = Math.round((state.stats.total - state.stats.adjustments) / state.stats.total * 1000) / 10;
+      }
+
+      // 更新训练样本数（持续优化层已移除，安全调用）
+      const trainSamples = 12847 + state.stats.total;
+      const tsEl = $('trainSamples'); if (tsEl) tsEl.textContent = trainSamples.toLocaleString();
+
+      // 更新统计显示（历史数据积累区已移除，安全调用）
+      const tbEl = $('totalBatches'); if (tbEl) tbEl.textContent = state.stats.total;
+      const prEl = $('passRate'); if (prEl) prEl.textContent = state.stats.passRate.toFixed(1) + '%';
+      const acEl = $('adjustCount'); if (acEl) acEl.textContent = state.stats.adjustments;
+
+      // 更新历史列表（已移除，安全调用）
+      const historyList = $('historyList');
+      if (historyList) {
+        historyList.innerHTML = state.history.map(item => `
+        <div class="history-row">
+          <span>${item.id}</span>
+          <span>${item.slump}mm</span>
+          <span class="history-badge ${item.status}">${item.status === 'ok' ? '合格' : '调整后合格'}</span>
+        </div>
+        `).join('');
+      }
+
+      // 更新批次编号显示
+      $('lBatchNo').textContent = batchId;
+    }
+
+    let reviewVersion = 0;
+    let abnormalTicks = 0;
+    let reviewPending = false;
+    let frameEvidence = '';
+    let highCurrent = false;
+    let normalInspection = null;
+    let abnormalDetails = '';
+
+    function renderFrontDetails() {
+      const path = $('inset').getAttribute('href');
+      if (!path.includes('PAIR-005') || !normalInspection) {
+        $('frontDetailsData').textContent = abnormalDetails || frameEvidence || '正面样本 · 等待模型结果';
+        return;
+      }
+      const { batch, seconds, amps, readMs } = normalInspection;
+      const passed = state.decision.judgment === '合格';
+      const rows = [
+        '批次抽检',
+        '批次 ' + batch + ' · C30 · 正常模式',
+        '监测第 ' + seconds + ' 秒定时抽检 · 触发时电流 ' + amps.toFixed(1) + ' A',
+        '参考区间 55–60 A · 本次图片读取与解码 ' + readMs + ' ms',
+        '',
+        '局部检测：NORMAL（正常），共 1 个框，尺寸 106 × 75 px。',
+        '原图像素坐标：左上 (674, 334)，右下 (780, 409)。',
+        '局部检测分数 0.910 · 整图纹理分类 NORMAL，得分 0.785。',
+        '',
+        '当前批次研判',
+        passed ? '研判通过 · 等待质检员确认放行' : '监测进行中 · 等待批次研判',
+      ];
+      if (passed) {
+        const {slump, spread, slumpTime, pasteRich} = state.prediction;
+        rows.push('坍落度 ' + slump + ' mm · 扩展度 ' + spread + ' mm',
+          '倒坍时间 ' + slumpTime + ' s · 浆体富裕度 ' + pasteRich + '%');
+      }
+      $('frontDetailsData').textContent = rows.join('\n');
+    }
+
+    function openFrontDetails() {
+      $('frontDetailsImage').src = $('inset').href;
+      renderFrontDetails();
+      $('frontDetails').showModal();
+    }
+
+    async function showNormalInspection() {
+      const version = ++reviewVersion;
+      const image = $('frontSample');
+      const reference = 'assets/review/PAIR-005/front_roi.jpg';
+      const startTime = performance.now();
+      const inspection = {
+        batch: state.agentBatch?.batchId || state.selectedBatchId || '演示批次',
+        seconds: (state.streamTick / 10).toFixed(1),
+        amps: state.currentValue
+      };
+      $('inset').href = reference;
+      $('inset').hidden = false;
+      image.hidden = true;
+      $('insetStatus').textContent = '定时抽检 · 正在读取正面参考图…';
+      image.src = reference;
+      try {
+        await image.decode();
+        if (version !== reviewVersion) return;
+        image.hidden = false;
+        normalInspection = {...inspection, readMs: Math.round(performance.now() - startTime)};
+        $('insetStatus').textContent = '正面标注参考 · NORMAL' + (state.decision.judgment === '合格' ? ' · 批次研判通过' : '');
+      } catch {
+        if (version !== reviewVersion) return;
+        $('insetStatus').textContent = '正面参考图读取失败';
+      }
+    }
+
+    async function reviewFront(amps) {
+      const version = ++reviewVersion;
+      const started = performance.now();
+      highCurrent = amps > 60;
+      reviewPending = true;
+      $('approveBtn').disabled = true;
+      $('inset').hidden = false;
+      $('insetStatus').textContent = '正面取样中…';
+      const image = $('frontSample');
+      image.hidden = true;
+      addLog('电流越界，读取正面标注样本','warn');
+      try {
+        image.src = highCurrent ? 'assets/review/PAIR-037/front_roi.jpg' : 'assets/review/PAIR-056/front_roi.png';
+        $('inset').href = image.src;
+        await image.decode();
+        if (version !== reviewVersion) return;
+        image.hidden = false;
+        $('insetStatus').textContent = '正面 · 正在复核六个区域…';
+        if (highCurrent) {
+          const response = await fetch('assets/review/PAIR-037/result.json', {signal:AbortSignal.timeout(10000)});
+          if (!response.ok) throw Error('偏干标注数据不可用');
+          const {boxes, texture} = await response.json();
+          if (version !== reviewVersion) return;
+          const elapsed = ((performance.now() - started) / 1000).toFixed(2);
+          const widths = boxes.map(box => box.x2 - box.x1);
+          const heights = boxes.map(box => box.y2 - box.y1);
+          frameEvidence = 'DRY 偏干告警 · 触发电流 ' + amps.toFixed(1) + ' A（上限 60 A）\n'
+            + '正面样本预测共 ' + boxes.length + ' 个疑似偏干料团框，分布在右上、左侧、中部和下部。\n'
+            + '框宽 ' + Math.min(...widths) + '–' + Math.max(...widths) + ' px，框高 '
+            + Math.min(...heights) + '–' + Math.max(...heights) + ' px。请重点复核连片结团和低分候选。';
+          const rows = boxes.map((box, index) =>
+            '#' + (index + 1) + ' DRY · ' + widths[index] + ' × ' + heights[index] + ' px · 分数 '
+              + box.confidence.toFixed(3) + ' · 左上 (' + box.x1 + ', ' + box.y1 + ')');
+          abnormalDetails = frameEvidence + '\n\nPAIR-037 · 整图 ' + texture.state
+            + ' · 得分 ' + texture.score.toFixed(3) + ' · 读取 ' + elapsed + ' 秒\n'
+            + rows.join('\n');
+          if ($('frontDetails').open) renderFrontDetails();
+          addLog(frameEvidence, 'warn');
+          reviewPending = false;
+          runAgentDecision();
+          return;
+        }
+        const elapsed = ((performance.now() - started) / 1000).toFixed(2);
+        frameEvidence = 'WET 偏湿告警 · 触发电流 ' + amps.toFixed(1) + ' A（下限 55 A）\n'
+          + '右上方浆体表面较光亮、纹理较平滑，两个偏湿候选框部分重叠。复检时重点核对泌水和离析。';
+        abnormalDetails = frameEvidence + '\n\nPAIR-056 · 读取 ' + elapsed + ' 秒\n'
+          + '#1 WET · 165 × 84 px · 分数 0.190\n'
+          + '#2 WET · 176 × 83 px · 分数 0.123';
+        if ($('frontDetails').open) renderFrontDetails();
+      } catch (error) {
+        if (version !== reviewVersion) return;
+        $('insetStatus').textContent = '正面复核失败 · 请人工检查';
+        frameEvidence = '正面复核失败，请转人工检查。';
+        highCurrent = false;
+      }
+      addLog(frameEvidence);
+      reviewPending = false;
+      runAgentDecision();
+    }
+
+    function resetState() {
+      normalInspection = null;
+      abnormalDetails = '';
+      $('frontDetails').close();
+      reviewVersion++;
+      reviewPending = false;
+      abnormalTicks = 0;
+      state.currentSeries = [];
+      frameEvidence = '';
+      highCurrent = false;
+      $('inset').hidden = true;
+      $('failModal').classList.remove('show');
+      console.log('resetState called');
+      // 清除定时器
+      if (state.streamInterval) {
+        clearInterval(state.streamInterval);
+        state.streamInterval = null;
+      }
+
+      state.stage = 0;
+      state.monitoring = false;
+      state.streamTick = 0;
+      state.peakDetected = false;
+      state.chartData = [];
+      state.prediction = { slump: null, spread: null, slumpTime: null, pasteRich: null };
+      state.decision = { judgment: null, strategy: null, rootCause: null };
+      state.agentPayload = null;
+      state.agentBatch = null;
+      state.agentResult = null;
+      console.log('State reset complete');
+
+      // 重置UI
+      $('startBtn').textContent = '开始监测';
+      $('startBtn').disabled = false;
+      $('batchSelect').disabled = false;
+      $('refreshBatchBtn').disabled = false;
+      $('approveBtn').textContent = '人工确认放行';
+      $('approveBtn').disabled = false;
+      $('liveCurrent').textContent = '--';
+      $('currentStatus').textContent = '--';
+      $('frameNo').textContent = '--';
+      $('statusDot').className = 'status-dot offline';
+      $('statusText').textContent = '离线';
+      $('fusionStatus').textContent = '--';
+
+      ['ledVideo', 'ledVideo2', 'ledPLC', 'ledERP', 'ledWeather', 'ledDistance', 'ledEquip'].forEach(id => {
+        $(id).className = 'led';
+      });
+
+      $('dataSourceCount').textContent = '0/6 在线';
+      $('waterCement').textContent = '--';
+      $('pasteAgg').textContent = '--';
+      $('envTemp').textContent = '--';
+      $('transDist').textContent = '--';
+      $('mixerEff').textContent = '--';
+
+      // 重置预测值
+      $('predictSlump').textContent = '--';
+      $('predictSpread').textContent = '--';
+      $('predictSlumpTime').textContent = '--';
+      $('predictPasteRich').textContent = '--';
+
+      // 重置决策
+      $('judgeResult').textContent = '--';
+      $('judgeResult').className = 'decision-result';
+      $('judgeReason').textContent = '等待数据融合完成';
+      $('strategy').textContent = '--';
+      $('strategy').className = 'decision-result';
+      $('strategyDetail').textContent = '--';
+      $('rootCause').textContent = '--';
+      $('decisionBox').className = 'decision-box';
+      $('glmStatus').textContent = '待判定';
+      $('agentState').textContent = '待机中';
+
+      // 重置特征 - 视觉特征有不同结构
+      const visualFeatures = ['fUniformity', 'fSegregation', 'fLump', 'fWall'];
+      visualFeatures.forEach(prefix => {
+        $(prefix + 'Val').textContent = '--';
+        $(prefix + 'Bin').textContent = '--';
+        $(prefix + 'Badge').textContent = '--';
+        $(prefix + 'Badge').className = 'feature-badge';
+      });
+
+      // fDryWet 特殊处理
+      $('fDryWetVal').textContent = '--';
+      $('fDryWetDev').textContent = '--';
+      $('fDryWetBadge').textContent = '--';
+      $('fDryWetBadge').className = 'feature-badge';
+
+      // fFlow 特殊处理
+      $('fFlowVal').textContent = '--';
+      $('fFlowGrade').textContent = '--';
+      $('fFlowBadge').textContent = '--';
+      $('fFlowBadge').className = 'feature-badge';
+
+      ['cStable', 'cPeak', 'cDelay'].forEach(prefix => {
+        $(prefix + 'Val').textContent = '--';
+        $(prefix + 'Badge').textContent = '--';
+        $(prefix + 'Badge').className = 'feature-badge';
+      });
+      $('cStableDur').textContent = '--';
+      $('cStableThresh').textContent = '--';
+      $('cValleyVal').textContent = '--';
+      $('cPeakTrigger').textContent = '--';
+      $('cDelayThresh').textContent = '--';
+      $('cDelayOver').textContent = '--';
+      $('cWaveVal').textContent = '--';
+      $('cTrendDir').textContent = '--';
+      $('cTrendStable').textContent = '--';
+
+      // 重置台账
+      $('lTime').textContent = '--';
+      $('lUniformity').textContent = '--';
+      $('lSegregation').textContent = '--';
+      $('lLump').textContent = '--';
+      $('lFlow').textContent = '--';
+      $('lStableAmp').textContent = '--';
+      $('lCurrentAvg').textContent = '--';
+      $('lDailyAvg').textContent = '--';
+      $('lStableTime').textContent = '--';
+      $('lWave').textContent = '--';
+      $('lWaterCement').textContent = '--';
+      $('lPasteAgg').textContent = '--';
+      $('lRatioDev').textContent = '--';
+      $('lMaterialStatus').textContent = '--';
+      $('lReleaseStatus').textContent = '--';
+      $('lRootCauseCat').textContent = '--';
+      $('lSlump').textContent = '--';
+      $('lSpread').textContent = '--';
+      $('lSlumpTime').textContent = '--';
+      $('lPasteRich').textContent = '--';
+      $('lAgentJudge').textContent = '--';
+      $('lStrategy').textContent = '--';
+      $('lHumanConfirm').textContent = '--';
+      $('lReleaseTime').textContent = '--';
+
+      // 重置闭环状态
+      $('loopStatus').className = 'loop-status';
+      $('loopTitle').textContent = '受控闭环状态';
+      $('loopDetail').textContent = '等待Agent判定；高风险动作保留人工确认';
+      $('agentMode').textContent = '待启动';
+      $('agentTraceNote').textContent = '当前为本地验证链路：页面展示真实使用界面，本地Agent负责跑输入、规则、研判、分支和报告输出。';
+      setAgentTrace(-1);
+
+      // 重置步骤
+      updateSteps();
+      drawChart();
+    }
+
+    async function startMonitor() {
+      console.log('startMonitor called, monitoring:', state.monitoring);
+      if (state.monitoring) return;
+
+      try {
+        // 重置状态
+        resetState();
+        state.autoLog = [];
+        renderLog();
+      } catch (e) {
+        console.error('Error in resetState:', e);
+        return;
+      }
+
+      console.log('Proceeding with monitoring...');
+
+      // 案例类型由后端真实研判结果决定，不再由按钮预设。
+      // 若用户选了批次，则清空 manualCaseType；否则保留旧的剧本入口兼容。
+      if (state.selectedBatchId) {
+        state.caseType = 0;  // 临时占位，loadBackendAgentResult 后会被真实结果覆盖
+      } else {
+        state.caseType = state.manualCaseType !== null ? state.manualCaseType : state.totalRuns % 2;
+      }
+      state.manualCaseType = null;
+      state.totalRuns++;
+
+      const selectedBatch = state.batchList.find(b => b.batchId === state.selectedBatchId);
+      if (selectedBatch) {
+        $('logCaseType').textContent = `批次: ${selectedBatch.batchId}`;
+        $('agentMode').textContent = `${selectedBatch.plant} ${selectedBatch.line} · ${selectedBatch.concreteGrade}`;
+        updateBatchInfo(selectedBatch);
+      } else {
+        $('logCaseType').textContent = state.caseType === 0 ? '案例: 合格' : '案例: 不合格';
+        $('agentMode').textContent = state.caseType === 0 ? '合格批次链路' : '异常批次链路';
+      }
+      $('fixedLogPanel').style.display = 'flex';
+      if (!$('fixedLogPanel').classList.contains('minimized')) toggleLogPanel();
+
+      state.monitoring = true;
+      state.stage = 1;
+
+      $('startBtn').textContent = '监测中...';
+      $('startBtn').disabled = true;
+      $('batchSelect').disabled = true;
+      $('refreshBatchBtn').disabled = true;
+
+      addLog('本地Agent验证链路启动', 'success');
+      if (state.selectedBatchId) {
+        addLog(`已选择批次 ${state.selectedBatchId}，等待后端研判结果`, 'warn');
+      } else {
+        addLog(state.caseType === 0 ? '本批次预期: 合格案例（剧本模式）' : '本批次预期: 不合格案例（剧本模式）', 'warn');
+      }
+      addLog('正在连接数据源...');
+      await loadBackendAgentResult();
+
+      // 后端返回后，用真实研判结果覆盖 caseType
+      if (state.agentResult) {
+        const judgement = state.agentResult.decision.qualityJudgement;
+        state.caseType = judgement === '合格' ? 0 : 1;
+        addLog(`后端研判结果: ${judgement}，链路按真实结果切换`, judgement === '合格' ? 'success' : 'warn');
+      }
+
+      setTimeout(() => {
+        const batch = state.agentBatch;
+        setLed('ledVideo', 'green');
+        setLed('ledVideo2', 'green');
+        setLed('ledPLC', 'green');
+        setLed('ledERP', 'green');
+        setLed('ledWeather', 'green');
+        setLed('ledDistance', 'green');
+        setLed('ledEquip', 'green');
+        // 数据源在线数：优先用后端 agent 返回的真实 trace，否则用前端模拟值
+        const _trace = state.agentResult?.inputSummary?.dataSourceTrace;
+        if (!_trace) $('dataSourceCount').textContent = '6/6 在线';
+
+        // 配比显示：实测值 + 目标区间（从规则表读）
+        const _rules = state.dbMeta?.rules || [];
+        const _wcRule = _rules.find(r => r.metric === 'waterCement');
+        const _paRule = _rules.find(r => r.metric === 'pasteAgg');
+        const wcVal = batch?.mix?.waterCementRatio ?? '0.42';
+        const paVal = batch?.mix?.pasteAggregateRatio ?? '0.38';
+        $('waterCement').textContent = wcVal;
+        $('waterCement').nextElementSibling && ($('waterCement').nextElementSibling.textContent = _wcRule ? `目标 ${_wcRule.minValue}-${_wcRule.maxValue}` : '');
+        $('pasteAgg').textContent = paVal;
+        $('envTemp').textContent = batch?.context?.temperatureC ?? '22';
+        $('transDist').textContent = batch?.context?.transportDistanceKm ?? '12.5';
+        $('mixerEff').textContent = batch?.context?.equipmentEfficiency === '需复核' ? '待复核' : '94';
+
+        $('visionStatus').textContent = '在线';
+        $('chartStatus').textContent = 'LIVE';
+        $('liveBadge').textContent = '● LIVE';
+
+        // 启动视频播放
+        ['videoMain', 'videoDischarge', 'videoManual'].forEach(id => {
+          const video = $(id);
+          if (video) video.play().catch(e => console.log('Video play error:', id, e));
+        });
+
+        // 启动 Canvas 浆体检测框动态跟踪
+
+        addLog(state.agentPayload ? '6路数据源样例已由后台API读取' : '6路数据源全部在线', 'success');
+        addLog('输入节点完成: 批次/视频/电流/配比/气象/运距/设备状态已聚合', 'success');
+        addLog('视频流开始采集');
+        addLog('电流传感器接入成功');
+
+        state.stage = 2;
+        // P2-#2: 拉取该批次真实电流时序，再启动数据流
+        const streamBatchId = state.selectedBatchId || batch?.batchId;
+        if (streamBatchId) {
+          loadCurrentStream(streamBatchId).then(series => {
+            state.currentSeries = series;
+            startDataStream();
+          });
+        } else {
+          startDataStream();
+        }
+      }, 300);
+    }
+
+    function startCase(caseType) {
+      if (state.monitoring) return;
+      state.manualCaseType = caseType;
+      state.selectedBatchId = null;  // 走剧本时清空 batchId，用 caseType
+      $('batchSelect').value = '';
+      startMonitor();
+    }
+
+    // 从批次队列选择一条批次后开始监测
+    function startCaseByBatchId(batchId) {
+      if (state.monitoring) return;
+      if (!batchId) return;
+      state.selectedBatchId = batchId;
+      state.manualCaseType = null;  // 清空剧本，走真实批次
+      startMonitor();
+    }
+
+    // 从 /api/batches 拉取批次队列并填充下拉框
+    async function loadBatchList() {
+      const select = $('batchSelect');
+      if (!select) return;
+      if (location.protocol === 'file:') {
+        select.innerHTML = '<option value="">file模式无法加载批次队列</option>';
+        return;
+      }
+      try {
+        select.innerHTML = '<option value="">加载批次中...</option>';
+        const res = await fetch('/api/batches', { cache: 'no-store' });
+        const payload = await res.json();
+        if (!payload.ok) throw new Error(payload.error || '批次接口异常');
+        const demoModes = new Map([
+          ['C30-20260827-010', 'NORMAL 正常'],
+          ['C30-20260827-009', 'DRY 偏干'],
+          ['C30-20260827-007', 'WET 偏湿']
+        ]);
+        const batches = payload.batches || [];
+        const demos = [...demoModes.keys()].map(id => batches.find(batch => batch.batchId === id)).filter(Boolean);
+        const otherBatches = batches.filter(batch => !demoModes.has(batch.batchId));
+        for (let i = otherBatches.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [otherBatches[i], otherBatches[j]] = [otherBatches[j], otherBatches[i]];
+        }
+        state.batchList = [...demos, ...otherBatches];
+        if (state.batchList.length === 0) {
+          select.innerHTML = '<option value="">无可用批次</option>';
+          return;
+        }
+        const statusColor = (s) => s === '已拦截' ? '⚠' : s === '已放行' ? '✓' : s === '搅拌中' ? '◐' : '○';
+        select.innerHTML = state.batchList.map(b =>
+          `<option value="${b.batchId}">${demoModes.get(b.batchId) || statusColor(b.status)} · ${b.batchId} | ${b.plant.replace('搅拌站','')} ${b.line} | ${b.concreteGrade} | ${b.productionTime.slice(11,16)} | ${b.status}</option>`
+        ).join('');
+        // 默认选第一条"搅拌中"或"待检"的批次
+        const pending = state.batchList.find(b => b.batchId === 'C30-20260827-010') || state.batchList.find(b => b.status === '搅拌中' || b.status === '待检');
+        if (pending) {
+          select.value = pending.batchId;
+          updateBatchInfo(pending);
+        }
+      } catch (error) {
+        select.innerHTML = '<option value="">批次加载失败</option>';
+        addLog(`批次队列加载失败: ${error.message}`, 'error');
+      }
+    }
+
+    // P2-#2: 从后端拉取该批次的真实电流时序点，供 startDataStream 逐点播放。
+    async function loadCurrentStream(batchId) {
+      if (!batchId || location.protocol === 'file:') return null;
+      try {
+        const res = await fetch(`/api/current-stream?batchId=${encodeURIComponent(batchId)}`, { cache: 'no-store' });
+        const data = await res.json();
+        if (data.ok && data.points && data.points.length > 0) {
+          addLog(`电流时序已加载: ${data.totalPoints}点 峰值=${data.peakA}A`, 'success');
+          return data.points.map(p => p.currentA);
+        }
+      } catch (error) {
+        addLog(`电流时序加载失败，降级为公式生成: ${error.message}`, 'warn');
+      }
+      return null;
+    }
+
+    function startDataStream() {
+      if (state.streamInterval) return;
+
+      // 优先用后端真实时序点；没拉到则降级到公式生成
+      const realSeries = state.currentSeries || [];
+      const useRealSeries = realSeries.length > 0;
+
+      state.streamInterval = setInterval(() => {
+        state.streamTick++;
+
+        let value;
+        if (useRealSeries) {
+          // 真实时序：按 tick 索引取点，超出范围则循环并加微小噪声模拟实时抖动
+          const idx = (state.streamTick - 1) % realSeries.length;
+          const noise = (Math.random() - 0.5) * 0.3;
+          value = Math.round((realSeries[idx] + noise) * 10) / 10;
+        } else {
+          // 降级：公式生成
+          const t = state.streamTick / 20;
+          const targetPeak = state.agentBatch?.current?.peakA ?? (state.caseType === 0 ? 42.8 : 49.4);
+          const base = Math.max(36, targetPeak - (state.caseType === 0 ? 5 : 8));
+          const peak = Math.exp(-Math.pow((t % 1) - 0.3, 2) / 0.01) * (targetPeak - base);
+          const noise = Math.sin(t * 5) * 0.6 + Math.random() * 0.6;
+          value = Math.round((base + peak + noise) * 10) / 10;
+        }
+        state.currentValue = value;
+
+        $('liveCurrent').textContent = state.currentValue.toFixed(1);
+        const currentWarn = state.agentResult ? state.agentResult.rules.riskLevel !== '低' : state.currentValue > 70;
+        $('currentStatus').textContent = currentWarn ? '需关注' : '正常';
+        $('currentStatus').className = 'value-status ' + (currentWarn ? 'warn' : 'ok');
+        $('frameNo').textContent = '#' + String(state.streamTick).padStart(5, '0');
+        $('statusDot').className = 'status-dot online';
+        $('statusText').textContent = '在线';
+        $('fusionStatus').textContent = '融合中';
+        $('videoMainTime').textContent = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+
+        state.chartData.push(state.currentValue);
+        if (state.chartData.length > state.maxDataPoints) state.chartData.shift();
+
+        updateSteps();
+        drawChart();
+
+        if (state.stage !== 2 || reviewPending) return;
+        const direction = value > 60 ? 1 : value < 55 ? -1 : 0;
+        abnormalTicks = Math.sign(abnormalTicks) === direction ? abnormalTicks + direction : direction;
+        if (Math.abs(abnormalTicks) >= 10 && state.streamTick >= 30) {
+          state.peakDetected = true;
+          triggerAnalysis();
+          const batchId = state.agentBatch?.batchId || state.selectedBatchId;
+          const paired = (direction > 0 && batchId === 'C30-20260827-009')
+            || (direction < 0 && batchId === 'C30-20260827-007');
+          if (paired) {
+            reviewFront(value);
+          } else {
+            frameEvidence = '电流持续越界 · '+value.toFixed(1)+' A。该批次无配对正面样本，请转人工复检。';
+            runAgentDecision();
+          }
+          return;
+        }
+        if (!state.peakDetected && state.streamTick >= 60) {
+          state.peakDetected = true;
+          triggerAnalysis();
+          if (isAgentQualified() && (state.agentBatch?.batchId || state.selectedBatchId) === 'C30-20260827-010') showNormalInspection();
+        }
+        if (state.streamTick >= 120) {
+          runAgentDecision();
+          if (isAgentQualified() && !$('inset').hidden) {
+            $('insetStatus').textContent += ' · 批次研判通过';
+            if ($('frontDetails').open) renderFrontDetails();
+          }
+        }
+      }, 100);
+    }
+
+    function updateSteps() {
+      const steps = ['step1', 'step2', 'step3', 'step4', 'step5', 'step6', 'step7', 'step8'];
+      const statusMap = {
+        0: ['等待', '', '', '', '', '', '', ''],
+        1: ['聚合中', '待判断', '', '', '', '', '', ''],
+        2: ['完成', '完成', '采集中', '采集中', '预测中', '', '', ''],
+        3: ['完成', '完成', '完成', '完成', '完成', '已研判', '待确认', '待归档'],
+        4: ['完成', '完成', '完成', '完成', '完成', '完成', '已确认', '已归档']
+      };
+
+      const status = statusMap[state.stage] || statusMap[0];
+      steps.forEach((id, i) => {
+        const el = $(id);
+        el.className = 'step';
+        if (status[i] === '完成') el.classList.add('done');
+        else if (status[i] && status[i] !== '等待') el.classList.add('active');
+        $(id + 'Status').textContent = status[i] || '--';
+      });
+      updateAgentTrace();
+    }
+
+    // 高亮顶部 process-steps 的对应节点（替代已移除的右侧 agent-chain）
+    function setAgentTrace(activeIndex) {
+      // activeIndex 映射：0=输入 1=规则 2=视觉 3=电流 4=GLM 5=HITL 6=台账
+      // 顶部 step 编号：01输入 02规则 03视觉 04电流 05预测 06GLM 07HITL 08台账
+      const stepMap = [1, 2, 3, 4, 6, 7, 8];
+      const total = stepMap.length;
+      stepMap.forEach((stepNum, index) => {
+        const step = $('step' + stepNum);
+        if (!step) return;
+        step.classList.remove('active', 'done');
+        if (activeIndex >= 0 && index < activeIndex) step.classList.add('done');
+        if (index === activeIndex) step.classList.add('active');
+        if (activeIndex === total && index < total) step.classList.add('done');
+      });
+    }
+
+    function updateAgentTrace() {
+      if (state.stage === 3 && state.decision.judgment === '不合格') {
+        setAgentTrace(5);
+        return;
+      }
+      if (state.stage === 3 && state.decision.judgment === '合格') {
+        setAgentTrace(6);
+        return;
+      }
+      const activeByStage = {
+        0: -1,
+        1: 0,
+        2: state.peakDetected ? 3 : 2,
+        3: 4,
+        4: 7
+      };
+      setAgentTrace(activeByStage[state.stage] ?? -1);
+    }
+
+    function drawChart() {
+      const canvas = $('mainChart');
+      if (!canvas) return;
+
+      const container = $('chartContainer');
+      const rect = container.getBoundingClientRect();
+
+      canvas.width = rect.width * 2;
+      canvas.height = rect.height * 2;
+
+      const ctx = canvas.getContext('2d');
+      ctx.scale(2, 2);
+
+      const width = rect.width;
+      const height = rect.height;
+
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, width, height);
+
+      ctx.strokeStyle = '#dce5ef';
+      ctx.lineWidth = 1;
+
+      const padding = { top: 30, right: 20, bottom: 30, left: 50 };
+      const chartWidth = width - padding.left - padding.right;
+      const chartHeight = height - padding.top - padding.bottom;
+
+      for (let i = 0; i <= 4; i++) {
+        const y = padding.top + i * (chartHeight / 4);
+        ctx.beginPath();
+        ctx.moveTo(padding.left, y);
+        ctx.lineTo(width - padding.right, y);
+        ctx.stroke();
+      }
+
+      for (let i = 0; i <= 5; i++) {
+        const x = padding.left + i * (chartWidth / 5);
+        ctx.beginPath();
+        ctx.moveTo(x, padding.top);
+        ctx.lineTo(x, height - padding.bottom);
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = '#475970';
+      ctx.font = '10px SF Mono, monospace';
+      ctx.textAlign = 'right';
+      for (let i = 0; i <= 4; i++) {
+        const y = padding.top + i * (chartHeight / 4);
+        const val = 100 - i * 20;
+        ctx.fillText(val + 'A', padding.left - 8, y + 4);
+      }
+
+      if (state.chartData.length > 1) {
+        const data = state.chartData;
+        const xScale = chartWidth / state.maxDataPoints;
+        const yScale = chartHeight / 80;
+        const yOffset = padding.top + chartHeight;
+
+        ctx.strokeStyle = state.stage >= 3 ? '#3fb950' : '#2173ce';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+
+        const startIdx = Math.max(0, data.length - state.maxDataPoints);
+        for (let i = startIdx; i < data.length; i++) {
+          const x = padding.left + (i - startIdx) * xScale;
+          const y = yOffset - (data[i] - 40) * yScale;
+          if (i === startIdx) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+
+        if (data.length > 0) {
+          const lastIdx = data.length - 1;
+          const lastX = padding.left + (lastIdx - startIdx) * xScale;
+          const lastY = yOffset - (data[lastIdx] - 40) * yScale;
+          ctx.fillStyle = state.stage >= 3 ? '#3fb950' : '#2173ce';
+          ctx.beginPath();
+          ctx.arc(lastX, lastY, 4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    function triggerAnalysis() {
+      addLog('规则节点完成: C30阈值、稳态电流、视觉抓拍触发条件已校验', 'success');
+      addLog('读取批次视觉特征记录');
+
+      const batch = state.agentBatch;
+      const result = state.agentResult;
+      const riskLevel = result?.rules?.riskLevel;
+
+      $('stableAmp').textContent = batch?.current?.peakA ?? (state.caseType === 0 ? '42.8' : '49.4');
+      $('stableTime').textContent = batch?.current?.stableAfterSec ?? (state.caseType === 0 ? '94' : '142');
+
+      // 根据案例类型设置不同的视觉特征
+      let visualFeatures;
+      if (batch) {
+        const uniformityStatus = batch.visual.uniformityScore < 70 ? 'error' : batch.visual.uniformityScore < 80 ? 'warn' : 'ok';
+        const segregationStatus = batch.visual.segregation === '无' ? 'ok' : batch.visual.segregation === '明显' ? 'error' : 'warn';
+        const lumpStatus = batch.visual.lumps.includes('无') ? 'ok' : 'warn';
+        const dryWetStatus = batch.visual.dryWetState === '偏干' ? 'error' : 'ok';
+        const flowStatus = batch.visual.flowability === '弱' ? 'warn' : 'ok';
+        const wallStatus = batch.visual.wallAdhesion === '明显' ? 'warn' : 'ok';
+
+        visualFeatures = {
+          uniformity: { value: `${batch.visual.uniformityScore}%`, binary: uniformityStatus === 'ok' ? '1=可接受' : '0=需关注', status: uniformityStatus },
+          segregation: { value: batch.visual.segregation, binary: batch.visual.segregation === '无' ? '0=否' : '1=是', status: segregationStatus },
+          lump: { value: batch.visual.lumps, binary: lumpStatus === 'ok' ? '0=否' : '1=是', status: lumpStatus },
+          dryWet: { value: batch.visual.dryWetState, deviation: dryWetStatus === 'ok' ? '0%' : '-15%', status: dryWetStatus },
+          flow: { value: batch.visual.flowability, grade: batch.visual.flowability === '弱' ? '较差' : '良好', status: flowStatus },
+          wall: { value: batch.visual.wallAdhesion, binary: wallStatus === 'ok' ? '0=正常' : '1=异常', status: wallStatus }
+        };
+      } else if (state.caseType === 0) {
+        // 成功案例
+        visualFeatures = {
+          uniformity: { value: '88%', binary: '1=均匀', status: 'ok' },
+          segregation: { value: '未检出', binary: '0=否', status: 'ok' },
+          lump: { value: '未检出', binary: '0=否', status: 'ok' },
+          dryWet: { value: '适中', deviation: '0%', status: 'ok' },
+          flow: { value: '82%', grade: '良好', status: 'ok' },
+          wall: { value: '12%', binary: '0=正常', status: 'ok' }
+        };
+      } else {
+        // 失败案例
+        visualFeatures = {
+          uniformity: { value: '62%', binary: '0=不均匀', status: 'error' },
+          segregation: { value: '轻微离析', binary: '1=是', status: 'warn' },
+          lump: { value: '未检出', binary: '0=否', status: 'ok' },
+          dryWet: { value: '偏干', deviation: '-15%', status: 'error' },
+          flow: { value: '58%', grade: '较差', status: 'warn' },
+          wall: { value: '28%', binary: '1=异常', status: 'warn' }
+        };
+      }
+
+      // 更新视频叠加层
+      $('vaUniformity').textContent = visualFeatures.uniformity.value;
+      $('vaUniformity').className = 'analysis-value ' + visualFeatures.uniformity.status;
+      $('vaSegregation').textContent = visualFeatures.segregation.value;
+      $('vaSegregation').className = 'analysis-value ' + visualFeatures.segregation.status;
+      $('vaFlow').textContent = visualFeatures.flow.value;
+      $('vaFlow').className = 'analysis-value ' + visualFeatures.flow.status;
+      $('vaDryWet').textContent = visualFeatures.dryWet.value;
+      $('vaDryWet').className = 'analysis-value ' + visualFeatures.dryWet.status;
+
+      // 更新详细特征面板
+      $('fUniformityVal').textContent = visualFeatures.uniformity.value;
+      $('fUniformityBin').textContent = visualFeatures.uniformity.binary;
+      $('fUniformityBadge').textContent = visualFeatures.uniformity.status === 'ok' ? '合格' : '异常';
+      $('fUniformityBadge').className = 'feature-badge ' + visualFeatures.uniformity.status;
+
+      $('fSegregationVal').textContent = visualFeatures.segregation.value;
+      $('fSegregationBin').textContent = visualFeatures.segregation.binary;
+      $('fSegregationBadge').textContent = visualFeatures.segregation.status === 'ok' ? '合格' : '异常';
+      $('fSegregationBadge').className = 'feature-badge ' + visualFeatures.segregation.status;
+
+      $('fLumpVal').textContent = visualFeatures.lump.value;
+      $('fLumpBin').textContent = visualFeatures.lump.binary;
+      $('fLumpBadge').textContent = visualFeatures.lump.status === 'ok' ? '合格' : '异常';
+      $('fLumpBadge').className = 'feature-badge ' + visualFeatures.lump.status;
+
+      $('fDryWetVal').textContent = visualFeatures.dryWet.value;
+      $('fDryWetDev').textContent = visualFeatures.dryWet.deviation;
+      $('fDryWetBadge').textContent = visualFeatures.dryWet.status === 'ok' ? '合格' : '异常';
+      $('fDryWetBadge').className = 'feature-badge ' + visualFeatures.dryWet.status;
+
+      $('fFlowVal').textContent = visualFeatures.flow.value;
+      $('fFlowGrade').textContent = visualFeatures.flow.grade;
+      $('fFlowBadge').textContent = visualFeatures.flow.status === 'ok' ? '合格' : '异常';
+      $('fFlowBadge').className = 'feature-badge ' + visualFeatures.flow.status;
+
+      $('fWallVal').textContent = visualFeatures.wall.value;
+      $('fWallBin').textContent = visualFeatures.wall.binary;
+      $('fWallBadge').textContent = visualFeatures.wall.status === 'ok' ? '合格' : '异常';
+      $('fWallBadge').className = 'feature-badge ' + visualFeatures.wall.status;
+
+      if (state.caseType === 0) {
+        addLog('视觉特征提取完成: 6类特征全部合格', 'success');
+      } else {
+        addLog('视觉特征提取完成: 检测到异常', 'error');
+      }
+
+      // 电流特征
+      const isWinter = (batch?.context?.temperatureC ?? state.envTemp) <= 10;
+      const stableThreshold = isWinter ? '120-150s' : '90s';
+      const currentWarn = riskLevel && riskLevel !== '低';
+      const currentPeak = batch?.current?.peakA ?? (state.caseType === 0 ? 42.8 : 49.4);
+      const stableAfter = batch?.current?.stableAfterSec ?? (state.caseType === 0 ? 94 : 142);
+      const trend = batch?.current?.trend ?? (state.caseType === 0 ? '90s后趋于稳定' : '持续高位后缓慢回落');
+
+      const currentFeatures = {
+        stable: { amp: `${currentPeak}A`, duration: `${stableAfter}s`, threshold: '基准42A', status: currentWarn ? 'warn' : 'ok' },
+        peak: { peak: `${currentPeak}A`, valley: '约36A', trigger: '已触发', status: 'ok' },
+        delay: { time: `${stableAfter}s`, threshold: stableThreshold, overtime: stableAfter > 120 ? '是' : '否', status: stableAfter > 120 ? 'warn' : 'ok' },
+        trend: { wave: batch?.current?.fluctuation ?? (state.caseType === 0 ? '低' : '中高'), direction: trend, stability: currentWarn ? '需关注' : '稳定', status: currentWarn ? 'warn' : 'ok' }
+      };
+
+      // 更新电流特征面板
+      $('cStableVal').textContent = currentFeatures.stable.amp;
+      $('cStableDur').textContent = currentFeatures.stable.duration;
+      $('cStableThresh').textContent = currentFeatures.stable.threshold;
+      $('cStableBadge').textContent = currentFeatures.stable.status === 'ok' ? '合格' : '偏低';
+      $('cStableBadge').className = 'feature-badge ' + currentFeatures.stable.status;
+
+      $('cPeakVal').textContent = currentFeatures.peak.peak;
+      $('cValleyVal').textContent = currentFeatures.peak.valley;
+      $('cPeakTrigger').textContent = currentFeatures.peak.trigger;
+      $('cPeakBadge').textContent = '合格';
+      $('cPeakBadge').className = 'feature-badge ok';
+
+      $('cDelayVal').textContent = currentFeatures.delay.time;
+      $('cDelayThresh').textContent = currentFeatures.delay.threshold;
+      $('cDelayOver').textContent = currentFeatures.delay.overtime;
+      $('cDelayBadge').textContent = '合格';
+      $('cDelayBadge').className = 'feature-badge ok';
+
+      $('cWaveVal').textContent = currentFeatures.trend.wave;
+      $('cTrendDir').textContent = currentFeatures.trend.direction;
+      $('cTrendStable').textContent = currentFeatures.trend.stability;
+      $('cTrendBadge').textContent = currentFeatures.trend.status === 'ok' ? '合格' : '异常';
+      $('cTrendBadge').className = 'feature-badge ' + currentFeatures.trend.status;
+
+      addLog('电流特征提取完成', state.caseType === 0 ? 'success' : 'warn');
+      $('agentTraceNote').textContent = '视觉与电流特征已提取；下一步由GLM节点结合规则、特征和上下文输出质量判定。';
+      $('agentState').textContent = '分析中...';
+    }
+
+    function runAgentDecision() {
+      state.stage = 3;
+      addLog('GLM质量研判节点开始工作...');
+
+      const predictions = getAgentPredictions();
+      const agentDecision = state.agentResult?.decision;
+      const qualified = isAgentQualified() && !frameEvidence;
+      state.prediction = predictions;
+
+      $('predictSlump').textContent = predictions.slump;
+      $('predictSpread').textContent = predictions.spread;
+      $('predictSlumpTime').textContent = predictions.slumpTime;
+      $('predictPasteRich').textContent = predictions.pasteRich;
+
+      if (qualified) {
+        // 成功案例
+        state.decision = {
+          judgment: '合格',
+          strategy: '建议放行',
+          rootCause: agentDecision?.rootCause ?? '电流、视觉、配比与预测指标均在目标范围内。'
+        };
+
+        $('judgeResult').textContent = '合格';
+        $('judgeResult').className = 'decision-result ok';
+        $('judgeReason').textContent = `坍落度${predictions.slump}mm、扩展度${predictions.spread}mm、倒坍时间${predictions.slumpTime}s、浆体富裕度${predictions.pasteRich}%`;
+        $('strategy').textContent = '建议放行';
+        $('strategy').className = 'decision-result ok';
+        $('strategyDetail').textContent = agentDecision?.actionSuggestion ?? '生成放行建议 → 质检员确认 → 质量台账归档';
+        $('rootCause').textContent = state.decision.rootCause;
+
+        $('decisionBox').classList.add('judged');
+        $('glmStatus').textContent = '已判定';
+        $('agentState').textContent = '研判完成';
+        $('agentTraceNote').textContent = 'GLM节点输出合格建议；页面进入人工确认放行与台账归档环节。';
+
+        addLog(state.agentResult ? '后台Agent判定结果: 合格' : 'Agent判定结果: 合格', 'success');
+        updateLedger();
+        updateSteps();
+
+        setTimeout(() => executeClosedLoop(), 500);
+
+      } else {
+        // 失败案例
+        state.decision = {
+          judgment: '不合格',
+          strategy: '需人工确认调整',
+          rootCause: agentDecision?.rootCause ?? '坍落度、扩展度或视觉特征存在异常，需要进入人工确认。'
+        };
+
+        $('judgeResult').textContent = agentDecision?.qualityJudgement ?? '不合格';
+        $('judgeResult').className = 'decision-result error';
+        $('judgeReason').textContent = `坍落度${predictions.slump}mm(偏低)、扩展度${predictions.spread}mm(偏低)、倒坍时间${predictions.slumpTime}s(偏长)`;
+        $('strategy').textContent = '需人工确认';
+        $('strategy').className = 'decision-result warn';
+        $('strategyDetail').textContent = agentDecision?.actionSuggestion ?? '等待质检员授权后执行调整或转人工处理';
+        $('rootCause').textContent = state.decision.rootCause;
+
+        $('decisionBox').classList.add('error');
+        $('glmStatus').textContent = '异常';
+        $('agentState').textContent = '等待人工确认';
+        $('agentTraceNote').textContent = '异常批次已进入HITL节点：Agent只输出建议，补水、暂停、放行由质检员确认。';
+        setAgentTrace(5);
+
+        const batch = state.agentBatch;
+        const visual = batch?.visual || {};
+        $('modalReasonSlump').textContent = '坍落度 '+predictions.slump+' mm';
+        $('modalReasonSpread').textContent = '扩展度 '+predictions.spread+' mm';
+        $('modalReasonVision').textContent = 'SQLite 批次记录 · 结团：'+(visual.lumps ?? '待核对')
+          +' · 均匀度：'+(visual.uniformityScore ?? '—')+'% · 离析：'+(visual.segregation ?? '待核对')
+          +' · 挂壁：'+(visual.wallAdhesion ?? '待核对')+' · 干湿：'+(visual.dryWetState ?? '待核对');
+        $('frameEvidence').textContent = frameEvidence;
+        $('frameEvidence').hidden = !frameEvidence;
+        if (frameEvidence && !$('frontSample').hidden) {
+          const link = document.createElement('a');
+          link.href = $('inset').href;
+          link.target = '_blank';
+          link.textContent = '查看正面标注及逐框参数';
+          link.onclick = event => {
+            event.preventDefault();
+            openFrontDetails();
+          };
+          $('frameEvidence').append(document.createElement('br'), link);
+        }
+        const canAdjust = highCurrent && !isAgentQualified() && /干/.test(visual.dryWetState || '');
+        $('failModal').querySelector('.modal-btn-confirm').hidden = !canAdjust;
+        $('failModal').querySelector('.modal-title').textContent = '批次异常 · 需人工确认';
+        $('modalSuggestion').textContent = canAdjust ? agentDecision?.actionSuggestion || '请核对调整方案' : '暂停放行，转人工复检。';
+        $('approveBtn').disabled = true;
+        addLog(state.agentResult ? `后台Agent判定结果: ${agentDecision.qualityJudgement}` : 'Agent判定结果: 不合格', 'error');
+        updateLedger();
+        updateSteps();
+
+        // 显示弹窗
+        setTimeout(() => {
+          $('failModal').classList.add('show');
+        addLog('弹窗显示: 等待质检员授权或转人工处理', 'warn');
+        }, 500);
+      }
+    }
+
+    function confirmAdjust() {
+      $('failModal').classList.remove('show');
+      addLog('质检员授权调整方案', 'success');
+      addLog('开始执行授权调整: 延长搅拌30秒 + 补水2L', 'warn');
+
+      // P1-#7: HITL操作走后端，记录授权调整
+      submitHitlAction('adjust', '延长搅拌30秒 + 补水2L');
+
+      $('loopStatus').className = 'loop-status adjusting';
+      $('loopTitle').textContent = '授权调整中';
+      $('loopDetail').textContent = '已获人工授权: 延长搅拌30秒 + 补水2L...';
+
+      // 模拟调整过程
+      setTimeout(() => {
+        addLog('延长搅拌完成');
+        addLog('补水量: 2L');
+      }, 1000);
+
+      setTimeout(() => {
+        addLog('重新采样分析...');
+        $('agentState').textContent = '重新研判中...';
+      }, 2000);
+
+      setTimeout(() => {
+        // 调整后的新数据
+        $('approveBtn').disabled = false;
+        state.stage = 3;  // 设置为研判完成状态，允许确认放行
+        state.prediction = { slump: 178, spread: 445, slumpTime: 5.8, pasteRich: 17.2 };
+
+        $('predictSlump').textContent = '178';
+        $('predictSpread').textContent = '445';
+        $('predictSlumpTime').textContent = '5.8';
+        $('predictPasteRich').textContent = '17.2';
+
+        $('judgeResult').textContent = '合格';
+        $('judgeResult').className = 'decision-result ok';
+        $('judgeReason').textContent = '调整后: 坍落度178mm、扩展度445mm、倒坍时间5.8s';
+        $('strategy').textContent = '建议放行';
+        $('strategy').className = 'decision-result ok';
+        $('strategyDetail').textContent = '生成放行建议 → 质检员确认 → 质量台账归档';
+        $('rootCause').textContent = '经授权调整后，四项指标均已达到目标范围。';
+        state.decision = {
+          judgment: '合格',
+          strategy: '建议放行',
+          rootCause: '经授权调整后，四项指标均已达到目标范围。'
+        };
+
+        $('decisionBox').className = 'decision-box judged';
+        $('glmStatus').textContent = '已判定';
+        $('agentState').textContent = '研判完成';
+        $('agentTraceNote').textContent = '授权调整后重新研判合格；等待质检员确认放行并归档。';
+
+        // 更新台账
+        $('lSlump').textContent = '178mm (调整后合格)';
+        $('lSpread').textContent = '445mm (调整后合格)';
+        $('lSlumpTime').textContent = '5.8s (合格)';
+        $('lPasteRich').textContent = '17.2% (合格)';
+        $('lAgentJudge').textContent = '合格(调整后)';
+        $('lStrategy').textContent = '建议放行';
+
+        addLog('重新研判完成: 合格', 'success');
+        setAgentTrace(6);
+        updateSteps();
+        executeClosedLoop();
+      }, 3000);
+    }
+
+    // P1-#7: 提交HITL操作到后端
+    async function submitHitlAction(actionType, remark) {
+      const batchId = state.selectedBatchId || state.agentBatch?.batchId;
+      if (!batchId) {
+        addLog(`HITL操作未提交: 缺少batchId`, 'warn');
+        return null;
+      }
+      if (location.protocol === 'file:') {
+        addLog(`HITL操作(${actionType})未提交: file模式无后端`, 'warn');
+        return null;
+      }
+      try {
+        const res = await fetch('/api/hitl-action', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ batchId, actionType, operator: '质检员', remark })
+        });
+        const data = await res.json();
+        if (data.ok) {
+          const label = { adjust: '授权调整', release: '放行确认', manual: '转人工' }[actionType] || actionType;
+          addLog(`HITL操作已记录: ${label} actionId=${data.action?.actionId} 批次=${batchId}`, 'success');
+          if (data.releaseUpdate) {
+            addLog(`台账状态更新: ${data.releaseUpdate.status} 时间=${data.releaseUpdate.releaseTime}`, 'success');
+          }
+        }
+        return data;
+      } catch (error) {
+        addLog(`HITL操作提交失败: ${error.message}`, 'error');
+        return null;
+      }
+    }
+
+    // P1-#8: 历史台账弹窗
+    function openLedgerModal() {
+      $('ledgerModal').classList.add('show');
+      loadLedger();
+    }
+
+    function closeLedgerModal() {
+      $('ledgerModal').classList.remove('show');
+    }
+
+    // 视频详情弹层：点击三路视频打开，显示对应详情
+    function openVideoDetail(cam) {
+      const batch = state.agentBatch;
+      const titles = { mixer: 'CAM-01 搅拌机内部 - 浆体状态详情', discharge: 'CAM-02 卸料 - 过磅与卸料详情', manual: 'CAM-03 人工监测 - 复核记录' };
+      $('videoDetailTitle').textContent = titles[cam] || '摄像头详情';
+      const body = $('videoDetailBody');
+
+      if (cam === 'mixer') {
+        const v = batch?.visual || {};
+        const cur = batch?.current || {};
+        const uniformity = v.uniformityScore ?? '--';
+        const segregation = v.segregation ?? '--';
+        const dryWet = v.dryWetState ?? '--';
+        const flow = v.flowability ?? '--';
+        const lumps = v.lumps ?? '--';
+        body.innerHTML = `
+          <div style="margin-bottom:12px;">
+            <video autoplay muted loop playsinline style="width:100%;border-radius:8px;background:#000;max-height:300px;object-fit:cover;">
+              <source src="assets/review/side.mp4" type="video/mp4">
+            </video>
+          </div>
+          <div style="font-weight:600;margin-bottom:8px;">本批次浆体状态（实时检测）</div>
+          <div class="ledger-section">
+            <div class="ledger-title">视觉特征</div>
+            <div class="ledger-row"><span class="ledger-label">浆体均匀度</span><span class="ledger-value">${uniformity}%</span></div>
+            <div class="ledger-row"><span class="ledger-label">离析状态</span><span class="ledger-value">${segregation}</span></div>
+            <div class="ledger-row"><span class="ledger-label">结团/结块</span><span class="ledger-value">${lumps}</span></div>
+            <div class="ledger-row"><span class="ledger-label">干湿状态</span><span class="ledger-value">${dryWet}</span></div>
+            <div class="ledger-row"><span class="ledger-label">流动性</span><span class="ledger-value">${flow}</span></div>
+          </div>
+          <div class="ledger-section">
+            <div class="ledger-title">电流特征</div>
+            <div class="ledger-row"><span class="ledger-label">峰值电流</span><span class="ledger-value">${cur.peakA ?? '--'}A</span></div>
+            <div class="ledger-row"><span class="ledger-label">达稳时间</span><span class="ledger-value">${cur.stableAfterSec ?? '--'}s</span></div>
+            <div class="ledger-row"><span class="ledger-label">波动幅度</span><span class="ledger-value">${cur.fluctuation ?? '--'}</span></div>
+          </div>
+        `;
+      } else if (cam === 'discharge') {
+        const pred = state.agentResult?.predictions || {};
+        body.innerHTML = `
+          <div style="margin-bottom:12px;">
+            <video autoplay muted loop playsinline style="width:100%;border-radius:8px;background:#000;max-height:300px;object-fit:cover;">
+              <source src="assets/mixer-discharge.mp4" type="video/mp4">
+            </video>
+          </div>
+          <div style="font-weight:600;margin-bottom:8px;">卸料过磅信息</div>
+          <div class="ledger-section">
+            <div class="ledger-title">过磅数据</div>
+            <div class="ledger-row"><span class="ledger-label">实际过磅量</span><span class="ledger-value">${(pred.slump ? pred.slump * 0.12 : 0).toFixed(0)} kg</span></div>
+            <div class="ledger-row"><span class="ledger-label">卸料时长</span><span class="ledger-value">${batch?.current?.stableAfterSec ? Math.round(batch.current.stableAfterSec / 2) : '--'} s</span></div>
+            <div class="ledger-row"><span class="ledger-label">流速评估</span><span class="ledger-value">${batch?.visual?.flowability === '正常' ? '稳定' : batch?.visual?.flowability ?? '--'}</span></div>
+            <div class="ledger-row"><span class="ledger-label">坍落度预测</span><span class="ledger-value">${pred.slump ?? '--'} mm</span></div>
+            <div class="ledger-row"><span class="ledger-label">扩展度预测</span><span class="ledger-value">${pred.spread ?? '--'} mm</span></div>
+          </div>
+        `;
+      } else if (cam === 'manual') {
+        body.innerHTML = `
+          <div style="margin-bottom:12px;">
+            <video autoplay muted loop playsinline style="width:100%;border-radius:8px;background:#000;max-height:300px;object-fit:cover;">
+              <source src="assets/manual-monitor.mp4" type="video/mp4">
+            </video>
+          </div>
+          <div style="font-weight:600;margin-bottom:8px;">人工复核记录</div>
+          <div class="ledger-section">
+            <div class="ledger-title">复核信息</div>
+            <div class="ledger-row"><span class="ledger-label">复核员</span><span class="ledger-value">${localStorage.getItem('operatorName') || '张工'}</span></div>
+            <div class="ledger-row"><span class="ledger-label">批次编号</span><span class="ledger-value">${batch?.batchId ?? '--'}</span></div>
+            <div class="ledger-row"><span class="ledger-label">复核时间</span><span class="ledger-value">${new Date().toLocaleString('zh-CN')}</span></div>
+            <div class="ledger-row"><span class="ledger-label">复核状态</span><span class="ledger-value">${state.caseType === 0 ? '待放行确认' : '待异常处理'}</span></div>
+          </div>
+          <div style="font-size:11px;color:var(--text-muted);margin-top:8px;">人工监测摄像头用于质检员现场复核，记录放行/调整/转人工的操作过程。</div>
+        `;
+      }
+      $('videoDetailModal').classList.add('show');
+    }
+
+    function closeVideoDetail() {
+      $('videoDetailModal').classList.remove('show');
+    }
+
+    async function loadLedger() {
+      const content = $('ledgerContent');
+      content.innerHTML = '<div style="color:var(--text-muted);text-align:center;padding:20px;">加载中...</div>';
+      if (location.protocol === 'file:') {
+        content.innerHTML = '<div style="color:var(--yellow);text-align:center;padding:20px;">file模式无法加载台账，请通过 node server.mjs 启动后访问</div>';
+        return;
+      }
+      try {
+        const res = await fetch('/api/ledger?limit=20', { cache: 'no-store' });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error || '台账接口异常');
+        if (!data.ledger || data.ledger.length === 0) {
+          content.innerHTML = '<div style="color:var(--text-muted);text-align:center;padding:20px;">暂无台账记录（运行一次研判后会自动归档）</div>';
+          return;
+        }
+        const statusColor = (s) => s === '已放行' ? 'var(--green)' : s === '已转人工' ? 'var(--red)' : 'var(--yellow)';
+        const judgeColor = (j) => j === '合格' ? 'var(--green)' : 'var(--red)';
+        content.innerHTML = `
+          <table style="width:100%;border-collapse:collapse;font-size:12px;color:var(--text);">
+            <thead>
+              <tr style="border-bottom:1px solid var(--border);color:var(--text-muted);">
+                <th style="padding:6px;text-align:left;">#</th>
+                <th style="padding:6px;text-align:left;">批次</th>
+                <th style="padding:6px;text-align:left;">站/线</th>
+                <th style="padding:6px;text-align:left;">标号</th>
+                <th style="padding:6px;text-align:left;">坍落度</th>
+                <th style="padding:6px;text-align:left;">判定</th>
+                <th style="padding:6px;text-align:left;">引擎</th>
+                <th style="padding:6px;text-align:left;">放行状态</th>
+                <th style="padding:6px;text-align:left;">归档时间</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${data.ledger.map(l => `
+                <tr style="border-bottom:1px solid var(--border);">
+                  <td style="padding:6px;">${l.id}</td>
+                  <td style="padding:6px;font-family:monospace;">${l.batch_id}</td>
+                  <td style="padding:6px;">${l.plant.replace('搅拌站','')} ${l.line}</td>
+                  <td style="padding:6px;">${l.concrete_grade}</td>
+                  <td style="padding:6px;">${l.slump}mm</td>
+                  <td style="padding:6px;color:${judgeColor(l.final_judgement)};">${l.final_judgement}</td>
+                  <td style="padding:6px;color:${l.decision_engine === 'glm' ? 'var(--green)' : 'var(--yellow)'};">${l.decision_engine}</td>
+                  <td style="padding:6px;color:${statusColor(l.release_status)};">${l.release_status}</td>
+                  <td style="padding:6px;color:var(--text-muted);">${l.run_at}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+          <div style="margin-top:10px;color:var(--text-muted);font-size:11px;">共 ${data.total} 条记录（最多显示20条）</div>
+        `;
+      } catch (error) {
+        content.innerHTML = `<div style="color:var(--red);text-align:center;padding:20px;">台账加载失败: ${error.message}</div>`;
+      }
+    }
+
+    function cancelAdjust() {
+      $('failModal').classList.remove('show');
+      addLog('质检员选择转人工处理', 'error');
+      // P1-#7: HITL操作走后端，记录转人工
+      submitHitlAction('manual', '质检员选择转人工处理');
+      if (state.streamInterval) {
+        clearInterval(state.streamInterval);
+        state.streamInterval = null;
+      }
+      state.monitoring = false;
+
+      $('loopStatus').className = 'loop-status failed';
+      $('loopTitle').textContent = '流程已暂停';
+      $('loopDetail').textContent = '等待人工处理';
+
+      $('lHumanConfirm').textContent = '已暂停';
+      $('lStrategy').textContent = '待人工处理';
+      $('statusText').textContent = '人工处理';
+      $('startBtn').textContent = '开始监测';
+      $('approveBtn').textContent = '禁止直接放行';
+      $('agentTraceNote').textContent = '流程已转人工，Agent链路停止在HITL确认节点。';
+      $('startBtn').disabled = false;
+      $('batchSelect').disabled = false;
+      $('refreshBatchBtn').disabled = false;
+    }
+
+    function updateLedger() {
+      const now = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+      const batch = state.agentBatch;
+      const predictions = getAgentPredictions();
+      const qualified = isAgentQualified() && !frameEvidence;
+
+      $('lTime').textContent = now;
+      if (batch) {
+        $('lBatchNo').textContent = batch.batchId;
+        $('lGrade').textContent = batch.concreteGrade;
+        $('lLine').textContent = batch.line;
+
+        // 配比：从规则表取目标值，显示"目标/实测"
+        const rules = state.dbMeta?.rules || [];
+        const wcRule = rules.find(r => r.metric === 'waterCement');
+        const paRule = rules.find(r => r.metric === 'pasteAgg');
+        const wcTarget = wcRule ? `${wcRule.minValue}-${wcRule.maxValue}` : '--';
+        const paTarget = paRule ? `${paRule.minValue}-${paRule.maxValue}` : '--';
+        $('lWaterCement').textContent = `${wcTarget} / ${batch.mix.waterCementRatio}`;
+        $('lPasteAgg').textContent = `${paTarget} / ${batch.mix.pasteAggregateRatio}`;
+        $('lRatioDev').textContent = batch.mix.executionDeviation;
+        $('lMaterialStatus').textContent = batch.context?.materialStatus || '正常';
+
+        // 电流特征：峰值/均值/当日基准/达稳/波动
+        $('lStableAmp').textContent = `${batch.current?.peakA ?? '--'}A`;
+        $('lCurrentAvg').textContent = batch.current?.avgA != null ? `${batch.current.avgA}A` : '--';
+        $('lDailyAvg').textContent = state.dbMeta?.dailyAvgA != null ? `${state.dbMeta.dailyAvgA}A` : '--';
+        $('lStableTime').textContent = `${batch.current?.stableAfterSec ?? '--'}s`;
+        $('lWave').textContent = batch.current?.fluctuation ?? '--';
+
+        // 基本信息：放行状态 + 根因类别
+        $('lReleaseStatus').textContent = state.dbMeta?.status || batch.status || '待检';
+        const catMap = {
+          lump_tight: '报团过紧', segregation_loose: '松散离析', mix_deviation: '配比偏差',
+          material_abnormal: '材料异常', current_abnormal: '电流异常', drywet_abnormal: '干湿异常'
+        };
+        const rcc = batch.rootCauseCategory;
+        $('lRootCauseCat').textContent = rcc ? `${catMap[rcc] || rcc} (${rcc})` : (qualified ? '无' : '--');
+      }
+
+      if (qualified) {
+        // 成功案例
+        $('lUniformity').textContent = `${batch?.visual?.uniformityScore ?? 86}% (合格)`;
+        $('lSegregation').textContent = `${batch?.visual?.segregation ?? '未检出'} (合格)`;
+        $('lLump').textContent = `${batch?.visual?.lumps ?? '未检出'} (合格)`;
+        $('lFlow').textContent = `${batch?.visual?.flowability ?? '正常'} (良好)`;
+        $('lSlump').textContent = `${predictions.slump}mm (合格)`;
+        $('lSpread').textContent = `${predictions.spread}mm (合格)`;
+        $('lSlumpTime').textContent = `${predictions.slumpTime}s (合格)`;
+        $('lPasteRich').textContent = `${predictions.pasteRich}% (合格)`;
+        $('lAgentJudge').textContent = '合格';
+        $('lStrategy').textContent = '建议放行';
+      } else {
+        // 失败案例
+        $('lUniformity').textContent = `${batch?.visual?.uniformityScore ?? 62}% (异常)`;
+        $('lSegregation').textContent = `${batch?.visual?.segregation ?? '明显'} (异常)`;
+        $('lLump').textContent = `${batch?.visual?.lumps ?? '局部结团'} (${batch?.visual?.lumps?.includes('无') ? '合格' : '异常'})`;
+        $('lFlow').textContent = `${batch?.visual?.flowability ?? '弱'} (较差)`;
+        $('lSlump').textContent = `${predictions.slump}mm (偏低)`;
+        $('lSpread').textContent = `${predictions.spread}mm (偏低)`;
+        $('lSlumpTime').textContent = `${predictions.slumpTime}s (偏长)`;
+        $('lPasteRich').textContent = `${predictions.pasteRich}% (偏低)`;
+        $('lAgentJudge').textContent = state.agentResult?.decision?.qualityJudgement ?? '不合格';
+        $('lStrategy').textContent = '需调整';
+      }
+
+      $('lHumanConfirm').textContent = '待确认';
+      $('lReleaseTime').textContent = '--';
+
+      addLog('质量台账数据已写入');
+    }
+
+    function executeClosedLoop() {
+      $('loopStatus').className = 'loop-status executing';
+      $('loopTitle').textContent = '放行建议生成中';
+      $('loopDetail').textContent = '整理质检依据，等待人工确认放行...';
+      setAgentTrace(6);
+
+      addLog('开始生成放行建议和台账材料...', 'warn');
+
+      const steps = [
+        { delay: 300, text: '写入待审质量台账...', type: '' },
+        { delay: 600, text: '生成放行建议卡片', type: 'success' },
+        { delay: 900, text: '同步质检员确认入口...', type: '' },
+        { delay: 1200, text: '高风险动作保持人工确认', type: 'warn' },
+        { delay: 1500, text: '参数归档材料准备中...', type: '' },
+        { delay: 1800, text: '质检依据已归档到待确认台账', type: 'success' },
+        { delay: 2100, text: '等待人工确认放行', type: 'success' }
+      ];
+
+      steps.forEach(step => {
+        setTimeout(() => addLog(step.text, step.type), step.delay);
+      });
+
+      setTimeout(() => {
+        $('loopStatus').className = 'loop-status success';
+        $('loopTitle').textContent = '待人工确认';
+        $('loopDetail').textContent = '已完成: 判定依据 → 放行建议 → 待审台账';
+      }, 2100);
+    }
+
+    async function approve() {
+      if (state.stage < 3) return;
+      if (state.decision.judgment === '不合格') {
+        addLog('异常批次尚未完成授权调整，禁止直接放行', 'error');
+        $('agentTraceNote').textContent = '异常批次必须先经过HITL授权调整或转人工处理，不能直接放行。';
+        setAgentTrace(5);
+        return;
+      }
+
+      addLog('质检员确认放行', 'success');
+
+      // P1-#7: 放行操作走后端，记录HITL并更新台账状态
+      await submitHitlAction('release', state.caseType === 1 ? '调整后复检合格放行' : '正常放行');
+
+      // 更新历史数据 - 检查是否是调整后的批次
+      const wasAdjusted = state.caseType === 1 && state.prediction.slump === 178;
+      updateHistory(wasAdjusted);
+
+      state.stage = 4;
+      state.monitoring = false;  // 重置监测状态，允许下一轮启动
+      if (state.streamInterval) {
+        clearInterval(state.streamInterval);
+        state.streamInterval = null;
+      }
+      updateSteps();
+      $('statusText').textContent = '已放行';
+      $('startBtn').textContent = '开始监测';
+      $('approveBtn').textContent = '已确认放行';
+      $('approveBtn').disabled = true;
+      $('lHumanConfirm').textContent = '已确认';
+      $('lReleaseTime').textContent = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+
+      $('loopStatus').className = 'loop-status success';
+      $('loopTitle').textContent = '放行确认完成';
+      $('loopDetail').textContent = '质检员已确认，出料与台账归档完成';
+      $('agentTraceNote').textContent = '本批次完成：Agent输出建议，质检员确认后完成放行和台账归档。';
+      setAgentTrace(7);
+
+      addLog('🎉 本批次放行完成，流程结束', 'success');
+      $('startBtn').disabled = false;
+      $('batchSelect').disabled = false;
+      $('refreshBatchBtn').disabled = false;
+    }
+
+    window.addEventListener('resize', drawChart);
+    init();
+  </script>
+</body>
+</html>
