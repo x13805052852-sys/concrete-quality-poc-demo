@@ -24,48 +24,51 @@
       --orange: #f0883e;
       --violet: #6f42c1;
       --shadow: 0 1px 3px rgba(0,0,0,0.08);
+      --layout-gap: clamp(8px, 1vw, 14px);
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
 
     html, body {
-      height: 100%;
-      overflow: hidden;
+      min-height: 100%;
       background: var(--bg-dark);
       color: var(--text);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
       font-size: 13px;
     }
 
-    .app { display: flex; flex-direction: column; height: 100vh; }
+    .app { display: flex; flex-direction: column; min-height: 100dvh; }
 
     /* 顶部状态栏 */
     .header {
-      display: flex;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
       align-items: center;
-      justify-content: space-between;
-      padding: 0 16px;
-      height: 48px;
+      gap: 8px 20px;
+      padding: 10px var(--layout-gap);
       background: var(--bg-panel);
       border-bottom: 1px solid var(--border);
       flex-shrink: 0;
     }
 
-    .header-left { display: flex; align-items: center; gap: 20px; }
+    .header-left { display: grid; min-width: 0; gap: 7px; }
 
-    .logo { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 15px; }
+    .logo { display: flex; align-items: center; gap: 9px; font-weight: 700; font-size: 16px; }
 
     .logo-icon {
-      width: 28px; height: 28px;
+      min-width: 34px; height: 30px; flex-shrink: 0;
       background: linear-gradient(135deg, var(--blue-dim), var(--green-dim));
+      color: #fff;
+      white-space: nowrap;
+      font-size: 13px;
       border-radius: 6px;
       display: flex; align-items: center; justify-content: center;
     }
 
-    .station-info { display: flex; align-items: center; gap: 16px; font-size: 12px; color: var(--text-muted); }
+    .station-info { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 12px; color: var(--text-muted); }
     .station-info span { display: flex; align-items: center; gap: 4px; }
 
-    .header-right { display: flex; align-items: center; gap: 12px; }
+    .header-right { display: grid; gap: 5px; justify-items: end; min-width: 0; }
 
     .datetime { font-family: "SF Mono", Monaco, monospace; font-size: 14px; color: var(--cyan); }
 
@@ -80,26 +83,42 @@
       transition: all 0.15s;
     }
 
-    .btn:hover { background: #30363d; }
+    .btn:hover:not(:disabled) { background: #e4eaf0; }
+    .btn:disabled { opacity: 0.55; cursor: default; }
 
-    .btn-primary { background: var(--green-dim); border-color: var(--green-dim); }
-    .btn-primary:hover { background: #2ea043; }
+    .btn-primary { color: #fff; background: #19703c; border-color: #19703c; }
+    .btn-primary:hover:not(:disabled) { background: #145c32; }
 
     /* 主内容区 */
     .main {
       flex: 1;
       display: grid;
-      grid-template-columns: 260px 1fr 280px;
-      gap: 1px;
-      background: var(--border);
+      grid-template-columns: clamp(170px, 14vw, 220px) minmax(0, 1fr) clamp(224px, 19vw, 300px);
+      grid-template-areas: "sources monitor decision";
+      align-items: start;
+      gap: var(--layout-gap);
+      padding: var(--layout-gap);
+      background: #edf2f7;
+    }
+
+    .panel {
+      background: var(--bg-panel);
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      border: 1px solid #dce4ed;
+      border-radius: 9px;
       overflow: hidden;
     }
 
-    .panel { background: var(--bg-panel); display: flex; flex-direction: column; overflow: hidden; }
+    .source-panel { grid-area: sources; }
+    .decision-panel { grid-area: decision; }
 
     .panel-header {
       display: flex; align-items: center; justify-content: space-between;
-      padding: 10px 14px;
+      padding: 10px 12px;
+      gap: 8px;
+      flex-shrink: 0;
       border-bottom: 1px solid var(--border);
       background: var(--bg-card);
     }
@@ -110,7 +129,7 @@
       color: var(--text-muted);
     }
 
-    .panel-body { flex: 1; padding: 12px; overflow-y: auto; }
+    .panel-body { flex: 1; min-height: 0; padding: 10px; }
 
     /* LED指示灯 */
     .led-row {
@@ -156,14 +175,21 @@
     .value-status.error { color: var(--red); }
 
     /* 中央监控区 */
-    .center-panel { display: flex; flex-direction: column; overflow: hidden; }
+    .center-panel { grid-area: monitor; }
 
     /* 生产流程步骤 */
-    .process-steps { display: flex; gap: 4px; padding: 10px; background: var(--bg-card); flex-shrink: 0; }
+    .process-steps {
+      display: grid;
+      grid-template-columns: repeat(8, minmax(0, 1fr));
+      gap: 4px;
+      padding: 8px;
+      background: var(--bg-card);
+      flex-shrink: 0;
+    }
 
     .step {
-      flex: 1; text-align: center;
-      padding: 6px 4px;
+      text-align: center;
+      padding: 4px 3px;
       background: var(--bg-card);
       border-radius: 6px;
       border: 1px solid var(--border);
@@ -184,17 +210,18 @@
     .main-content {
       flex: 1;
       display: grid;
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: minmax(0, 1.28fr) minmax(0, 1fr);
       gap: 1px;
+      min-height: 0;
       background: var(--border);
-      overflow: hidden;
     }
 
     .content-panel {
       background: var(--bg-panel);
       display: flex;
       flex-direction: column;
-      overflow: hidden;
+      min-width: 0;
+      min-height: 0;
     }
 
     .content-header {
@@ -209,7 +236,7 @@
 
     .content-title { font-size: 12px; font-weight: 600; color: var(--text-muted); }
 
-    .content-body { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+    .content-body { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 
     /* 视频面板 */
     .video-area {
@@ -218,26 +245,29 @@
       flex-direction: column;
       padding: 8px;
       gap: 8px;
-      overflow: hidden;
+      min-height: 0;
     }
 
     .video-main-box {
-      flex: 1;
+      flex: 1 0 auto;
+      aspect-ratio: 16 / 9;
       position: relative;
       background: #000;
       border: 1px solid var(--border);
       border-radius: 4px;
       overflow: hidden;
-      min-height: 0;
+      min-height: 164px;
     }
 
     .video-main-box.active { border-color: var(--cyan); }
 
     .video-el {
+      position: absolute;
+      inset: 0;
       width: 100%;
       height: 100%;
-      object-fit: cover;
-      background: #111;
+      object-fit: contain;
+      background: #101923;
       display: block;
     }
 
@@ -249,7 +279,7 @@
       justify-content: center;
       text-align: center;
       padding: 16px;
-      color: var(--text);
+      color: #fff;
       background: rgba(0, 0, 0, 0.72);
       font-size: 12px;
       z-index: 5;
@@ -266,7 +296,8 @@
       position: absolute;
       top: 8px; left: 8px;
       padding: 4px 8px;
-      background: rgba(0,0,0,0.8);
+      background: rgba(0,0,0,0.76);
+      color: #fff;
       border-radius: 4px;
       font-size: 11px;
       font-weight: 500;
@@ -275,7 +306,7 @@
       gap: 6px;
     }
 
-    .video-label.main { color: var(--cyan); border: 1px solid var(--cyan); }
+    .video-label.main { color: #e2f7ff; border: 1px solid #6e9da9; }
 
     .rec-dot {
       width: 8px; height: 8px;
@@ -314,8 +345,11 @@
       display: flex;
       justify-content: space-between;
       font-size: 10px;
-      color: var(--text-muted);
+      color: #fff;
+      pointer-events: none;
     }
+
+    .video-info span { padding: 2px 4px; background: #101923b3; border-radius: 3px; }
 
     .detection-box {
       position: absolute;
@@ -339,7 +373,7 @@
     .video-sub-area {
       display: flex;
       gap: 8px;
-      height: 100px;
+      height: clamp(96px, 16dvh, 160px);
       flex-shrink: 0;
     }
 
@@ -359,7 +393,8 @@
       flex-direction: column;
       padding: 8px;
       gap: 8px;
-      overflow: hidden;
+      min-height: 0;
+      container-type: inline-size;
     }
 
     .chart-container {
@@ -368,17 +403,19 @@
       background: var(--bg-card);
       border-radius: 8px;
       border: 1px solid var(--border);
-      min-height: 0;
+      min-height: 190px;
       overflow: hidden;
     }
 
-    .chart-canvas { width: 100%; height: 100%; display: block; }
+    .chart-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 
     .chart-overlay {
       position: absolute;
       top: 8px; left: 8px; right: 8px;
       display: flex;
       justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 4px 8px;
       pointer-events: none;
     }
 
@@ -396,16 +433,22 @@
     /* 预测指标 */
     .predict-row {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 8px;
       flex-shrink: 0;
     }
 
+    @container (min-width: 480px) {
+      .predict-row { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    }
+
     .predict-item {
+      min-width: 0;
       background: var(--bg-card);
       border: 1px solid var(--border);
       border-radius: 8px;
-      padding: 10px;
+      padding: 8px;
+      line-height: 1.35;
       text-align: center;
       box-shadow: var(--shadow);
     }
@@ -470,14 +513,17 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 0 16px;
-      height: 44px;
+      position: sticky;
+      bottom: 0;
+      z-index: 30;
+      gap: 8px 14px;
+      padding: 7px var(--layout-gap);
       background: var(--bg-panel);
       border-top: 1px solid var(--border);
       flex-shrink: 0;
     }
 
-    .footer-left { display: flex; align-items: center; gap: 16px; }
+    .footer-left { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
 
     .status-item { display: flex; align-items: center; gap: 6px; font-size: 12px; }
 
@@ -498,6 +544,8 @@
       bottom: 60px;
       right: 20px;
       width: 340px;
+      max-width: calc(100% - 2 * var(--layout-gap));
+      max-height: calc(100dvh - 72px);
       height: 220px;
       background: var(--bg-panel);
       border: 1px solid var(--border);
@@ -513,8 +561,11 @@
     }
 
     .fixed-log-panel.minimized {
-      height: 32px !important;
-      min-height: 32px;
+      height: auto !important;
+      min-height: 0;
+      width: max-content;
+      min-width: 0;
+      resize: none;
     }
 
     .fixed-log-header {
@@ -549,8 +600,8 @@
     }
 
     .log-btn {
-      width: 14px;
-      height: 14px;
+      width: 22px;
+      height: 22px;
       border-radius: 50%;
       border: none;
       cursor: pointer;
@@ -750,13 +801,18 @@
     }
 
     .modal-overlay.show { display: flex; }
+    .modal-header, .modal-footer { flex-shrink: 0; }
 
     .modal-box {
       background: var(--bg-panel);
       border: 1px solid var(--red);
       border-radius: 8px;
       width: 420px;
-      max-width: 90%;
+      max-width: 94%;
+      max-height: 92dvh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
       box-shadow: 0 20px 60px rgba(0,0,0,0.5);
     }
 
@@ -782,7 +838,7 @@
 
     .modal-title { font-size: 15px; font-weight: 600; color: var(--red); }
 
-    .modal-body { padding: 16px; }
+    .modal-body { min-height: 0; overflow: auto; padding: 14px; }
 
     .modal-reason {
       background: var(--bg-card);
@@ -921,7 +977,7 @@
     }
 
     .ledger-label { color: var(--text-muted); }
-    .ledger-value { font-family: monospace; }
+    .ledger-value { min-width: 0; margin-left: 8px; overflow-wrap: anywhere; text-align: right; font-family: monospace; }
 
     /* Agent链路 */
     .agent-chain {
@@ -983,11 +1039,14 @@
     }
 
     .case-actions {
-      display: flex;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto auto;
       gap: 6px;
-      flex-wrap: wrap;
       align-items: center;
+      width: clamp(355px, 42vw, 600px);
     }
+
+    .case-actions .btn, .footer-right .btn { white-space: nowrap; }
 
     .batch-select {
       background: var(--bg-card);
@@ -998,7 +1057,9 @@
       font-size: 13px;
       font-family: inherit;
       cursor: pointer;
-      min-width: 240px;
+      min-width: 0;
+      width: 100%;
+      height: 34px;
       outline: none;
       transition: border-color 0.15s;
     }
@@ -1042,60 +1103,127 @@
     .log-text.success { color: var(--green); }
     .log-text.warn { color: var(--yellow); }
     .log-text.error { color: var(--red); }
-  
-    .header,.header-left,.header-right,.station-info,.case-actions,.footer,.footer-left {
-      display:flex; flex-wrap:wrap; align-items:center; gap:10px; height:auto;
+
+    #mainAnalysis { display: none !important; }
+
+    #inset {
+      position: absolute;
+      right: 9px;
+      bottom: 9px;
+      z-index: 12;
+      width: 44%;
+      background: #102231;
+      border: 2px solid white;
+      border-radius: 7px;
+      overflow: hidden;
+      box-shadow: 0 5px 20px #0007;
     }
-    .header,.footer { padding:12px 16px; }
-    .header-left,.header-right,.case-actions,.panel,.content-panel { min-width:0; }
-    .header-right { flex:1 1 450px; justify-content:flex-end; }
-    .case-actions { flex:1; }
-    #batchSelect { flex:1 1 180px; min-width:0; max-width:100%; height:34px; }
-    .main { grid-template-columns:210px minmax(0,1fr) 275px; gap:10px; padding:10px; background:#edf2f7; min-height:0; }
-    .panel { border-radius:9px; border:1px solid #dce4ed; }
-    .video-el { object-fit:contain; background:#101923; }
-    .predict-row { grid-template-columns:repeat(2,minmax(0,1fr)); }
-    .predict-item { min-width:0; }
-    .chart-overlay { flex-wrap:wrap; }
-    .process-steps { overflow-x:auto; flex-shrink:0; }
-    .step { min-width:53px; }
-    .fixed-log-panel { max-width:94vw; }
-    @media(max-width:1340px),(max-height:735px) {
-      html,body { height:auto; overflow:auto; }
-      .app { height:auto; min-height:100vh; }
-      .main { grid-template-columns:minmax(0,1fr) minmax(0,1fr); overflow:visible; }
-      .center-panel { grid-column:1/-1; grid-row:1; }
-      .main-content { flex:none; min-height:455px; }
-      .panel-body { overflow:visible; }
-      .footer { position:static; }
+
+    #inset img { width: 100%; display: block; }
+    #inset img[hidden], #inset:has(img[hidden]), #insetStatus { display: none; }
+
+    #failModal {
+      justify-content: flex-end;
+      padding: var(--layout-gap);
+      background: #13233722;
+      z-index: 2100;
     }
-    @media(max-width:740px) {
-      .main,.main-content { grid-template-columns:minmax(0,1fr); }
-      .main-content { overflow:visible; }
-      .content-panel { min-height:405px; }
-      .datetime { display:none; }
-      .station-info { gap:7px; }
-      .header-right,.case-actions { width:100%; }
-      .footer-left { overflow:auto; }
+
+    #failModal .modal-box {
+      width: min(420px, 42vw);
+      border-color: #e1e7ed;
+      box-shadow: 0 10px 38px #14253636;
     }
-  
-    #mainAnalysis { display:none !important }
-    .video-sub-area { height:clamp(140px,19vh,210px) }
-    .video-main-box { min-height:220px }
-    .center-panel { overflow:auto }
-    .main-content { min-height:510px; flex-shrink:0 }
-    .video-sub-box .video-label { font-size:12px!important }
-    #inset { position:absolute; right:9px; bottom:9px; z-index:12; width:44%; background:#102231;
-      border:2px solid white; border-radius:7px; overflow:hidden; color:white; box-shadow:0 5px 20px #0007 }
-    #inset img { width:100%; display:block }
-    #inset img[hidden] { display:none }
-    #inset:has(img[hidden]), #insetStatus { display:none }
-    #failModal { justify-content:flex-end; padding:18px; background:#13233722; z-index:2100 }
-    #failModal .modal-box { max-height:94vh; overflow:auto; border-color:#e1e7ed; box-shadow:0 10px 38px #14253636 }
-    @media(min-width:1000px){#inset{z-index:2101}}
-    #frameEvidence { background:#eff6ff; padding:12px; margin:10px 0; line-height:1.7; white-space:pre-line }
-    @media(max-width:850px){#failModal{align-items:flex-end;padding:6px}#failModal .modal-box{max-height:55vh;width:100%;max-width:100%}}
-    @media(max-width:740px){.video-sub-area{height:150px}.main-content{height:auto}}
+
+    #frameEvidence {
+      background: #eff6ff;
+      padding: 10px;
+      margin: 8px 0;
+      line-height: 1.6;
+      white-space: pre-line;
+    }
+
+    #frontDetails {
+      margin: auto;
+      width: min(1120px, 94vw);
+      max-height: 92dvh;
+      border: 1px solid #dce4ed;
+      border-radius: 10px;
+      padding: clamp(12px, 2vw, 20px);
+      color: var(--text);
+    }
+
+    #frontDetails[open] { display: flex; flex-direction: column; gap: 12px; }
+    #frontDetails::backdrop { background: #13233780; }
+
+    .front-details-body {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+      align-items: start;
+      gap: 12px;
+      min-height: 0;
+      overflow: auto;
+    }
+
+    #frontDetailsImage { display: block; width: 100%; max-height: 65dvh; object-fit: contain; }
+    #frontDetailsData {
+      white-space: pre-line;
+      overflow-wrap: anywhere;
+      line-height: 1.6;
+      padding: 12px;
+      background: #f5f8fc;
+      border-radius: 8px;
+    }
+
+    @media (min-width: 1180px) and (min-height: 640px) {
+      html, body { height: 100%; overflow: hidden; }
+      .app { height: 100dvh; }
+      .main { min-height: 0; align-items: stretch; }
+      .panel-body { overflow-y: auto; }
+      .video-main-box { flex-basis: 0; flex-shrink: 1; aspect-ratio: auto; min-height: 0; }
+      .chart-container { min-height: 0; }
+      #inset { z-index: 2101; }
+    }
+
+    @media (max-width: 1179px) {
+      .main {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-areas: "monitor monitor" "decision sources";
+      }
+    }
+
+    @media (max-width: 1179px), (max-height: 639px) {
+      .fixed-log-panel {
+        position: static;
+        width: auto;
+        min-width: 0;
+        max-width: none;
+        margin: 0 var(--layout-gap) var(--layout-gap);
+        resize: none;
+      }
+      .fixed-log-header { cursor: default; }
+    }
+
+    @media (max-width: 759px) {
+      .header { grid-template-columns: minmax(0, 1fr); padding-block: 8px; }
+      .header-right { justify-items: stretch; }
+      .datetime { display: none; }
+      .case-actions { width: 100%; }
+      .main {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas: "monitor" "decision" "sources";
+      }
+      .main-content, .front-details-body { grid-template-columns: minmax(0, 1fr); }
+      #failModal { align-items: flex-end; padding: 6px; }
+      #failModal .modal-box { width: 100%; max-width: 100%; max-height: 54dvh; }
+    }
+
+    @media (max-width: 499px) {
+      .process-steps { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .footer-left { gap: 4px 8px; }
+      .footer .status-item { font-size: 11px; }
+      .footer-right .btn { padding-inline: 8px; }
+    }
   </style>
 </head>
 <body>
@@ -1131,8 +1259,8 @@
 
     <!-- 主内容 -->
     <main class="main">
-      <!-- 左侧：数据源状态 -->
-      <div class="panel">
+      <!-- 数据源状态 -->
+      <div class="panel source-panel">
         <div class="panel-header">
           <span class="panel-title">数据源状态</span>
           <span id="dataSourceCount">0/6 在线</span>
@@ -1324,8 +1452,8 @@
         </div>
       </div>
 
-      <!-- 右侧：决策输出 -->
-      <div class="panel">
+      <!-- 决策输出 -->
+      <div class="panel decision-panel">
         <div class="panel-header">
           <span class="panel-title">受控型质量Agent</span>
           <span id="glmStatus">待判定</span>
@@ -1339,6 +1467,25 @@
             </div>
           </div>
 
+          <div class="decision-box" id="decisionBox">
+            <div class="decision-title">判定结果</div>
+            <div class="decision-result" id="judgeResult">--</div>
+            <div class="decision-detail" id="judgeReason">等待数据融合完成</div>
+          </div>
+
+          <div class="decision-box">
+            <div class="decision-title">根因推断</div>
+            <div class="decision-detail" id="rootCause">--</div>
+          </div>
+
+          <div class="decision-box">
+            <div class="decision-title">处置策略</div>
+            <div class="decision-result" id="strategy">--</div>
+            <div class="decision-detail" id="strategyDetail">--</div>
+          </div>
+
+          <div class="divider"></div>
+
           <!-- 闭环执行状态 -->
           <div class="loop-status" id="loopStatus">
             <div class="loop-title" id="loopTitle">受控闭环状态</div>
@@ -1347,7 +1494,7 @@
             <div class="loop-detail" id="agentTraceNote" style="margin-top:4px;">当前为本地验证链路：页面展示真实使用界面，本地Agent负责跑输入、规则、研判、分支和报告输出。</div>
           </div>
 
-          <!-- 质量台账（置顶：方便快速查看批次身份与放行状态） -->
+          <!-- 质量台账 -->
           <div class="panel-title" style="margin-bottom:8px">质量台账</div>
 
           <div class="ledger-section">
@@ -1399,25 +1546,6 @@
             <div class="ledger-row"><span class="ledger-label">处置策略</span><span class="ledger-value" id="lStrategy">--</span></div>
             <div class="ledger-row"><span class="ledger-label">人工确认</span><span class="ledger-value" id="lHumanConfirm">--</span></div>
             <div class="ledger-row"><span class="ledger-label">放行时间</span><span class="ledger-value" id="lReleaseTime">--</span></div>
-          </div>
-
-          <div class="divider"></div>
-
-          <div class="decision-box" id="decisionBox">
-            <div class="decision-title">判定结果</div>
-            <div class="decision-result" id="judgeResult">--</div>
-            <div class="decision-detail" id="judgeReason">等待数据融合完成</div>
-          </div>
-
-          <div class="decision-box">
-            <div class="decision-title">根因推断</div>
-            <div class="decision-detail" id="rootCause">--</div>
-          </div>
-
-          <div class="decision-box">
-            <div class="decision-title">处置策略</div>
-            <div class="decision-result" id="strategy">--</div>
-            <div class="decision-detail" id="strategyDetail">--</div>
           </div>
 
           <div class="divider"></div>
@@ -1667,11 +1795,13 @@
     </footer>
   </div>
 
-  <dialog id="frontDetails" aria-labelledby="frontDetailsTitle" style="margin:auto;width:min(860px,94vw);max-height:92vh;padding:20px;border:1px solid #dce4ed;border-radius:12px">
+  <dialog id="frontDetails" aria-labelledby="frontDetailsTitle">
     <h2 id="frontDetailsTitle">正面取样详情</h2>
-    <img id="frontDetailsImage" alt="正面标注大图" style="width:100%;max-height:65vh;object-fit:contain;margin:12px 0">
-    <p id="frontDetailsData" style="white-space:pre-line;line-height:1.65;padding:12px;background:#f5f8fc;border-radius:8px"></p>
-    <form method="dialog" style="margin-top:12px"><button class="btn btn-secondary">关闭</button></form>
+    <div class="front-details-body">
+      <img id="frontDetailsImage" alt="正面标注大图">
+      <p id="frontDetailsData"></p>
+    </div>
+    <form method="dialog"><button class="btn btn-secondary">关闭</button></form>
   </dialog>
   <dialog id="retestDialog" aria-labelledby="retestTitle" style="margin:auto;width:min(420px,94vw);padding:20px;border:1px solid #dce4ed;border-radius:12px">
     <h2 id="retestTitle">录入复检读数</h2>
@@ -1732,7 +1862,7 @@
       const panel = $('fixedLogPanel');
 
       header.addEventListener('mousedown', (e) => {
-        if (e.target.classList.contains('log-btn')) return;
+        if (e.target.classList.contains('log-btn') || getComputedStyle(panel).position !== 'fixed') return;
         isDragging = true;
         const rect = panel.getBoundingClientRect();
         dragOffset.x = e.clientX - rect.left;
@@ -2810,7 +2940,8 @@
       ctx.strokeStyle = '#dce5ef';
       ctx.lineWidth = 1;
 
-      const padding = { top: 30, right: 20, bottom: 30, left: 50 };
+      const badgeHeight = container.querySelector('.chart-overlay').offsetHeight;
+      const padding = { top: Math.max(38, badgeHeight + 14), right: 20, bottom: 26, left: 50 };
       const chartWidth = width - padding.left - padding.right;
       const chartHeight = height - padding.top - padding.bottom;
 
@@ -2887,7 +3018,8 @@
         const uniformityStatus = batch.visual.uniformityScore < 70 ? 'error' : batch.visual.uniformityScore < 80 ? 'warn' : 'ok';
         const segregationStatus = batch.visual.segregation === '无' ? 'ok' : batch.visual.segregation === '明显' ? 'error' : 'warn';
         const lumpStatus = batch.visual.lumps.includes('无') ? 'ok' : 'warn';
-        const dryWetStatus = batch.visual.dryWetState === '偏干' ? 'error' : 'ok';
+        const dryWetState = batch.visual.dryWetState;
+        const dryWetStatus = ['偏干', '偏稀', '偏湿'].includes(dryWetState) ? 'error' : 'ok';
         const flowStatus = batch.visual.flowability === '弱' ? 'warn' : 'ok';
         const wallStatus = batch.visual.wallAdhesion === '明显' ? 'warn' : 'ok';
 
@@ -2895,7 +3027,7 @@
           uniformity: { value: `${batch.visual.uniformityScore}%`, binary: uniformityStatus === 'ok' ? '1=可接受' : '0=需关注', status: uniformityStatus },
           segregation: { value: batch.visual.segregation, binary: batch.visual.segregation === '无' ? '0=否' : '1=是', status: segregationStatus },
           lump: { value: batch.visual.lumps, binary: lumpStatus === 'ok' ? '0=否' : '1=是', status: lumpStatus },
-          dryWet: { value: batch.visual.dryWetState, deviation: dryWetStatus === 'ok' ? '0%' : '-15%', status: dryWetStatus },
+          dryWet: { value: dryWetState, deviation: '未量化', status: dryWetStatus },
           flow: { value: batch.visual.flowability, grade: batch.visual.flowability === '弱' ? '较差' : '良好', status: flowStatus },
           wall: { value: batch.visual.wallAdhesion, binary: wallStatus === 'ok' ? '0=正常' : '1=异常', status: wallStatus }
         };

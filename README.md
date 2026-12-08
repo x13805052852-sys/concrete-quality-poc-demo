@@ -25,6 +25,10 @@
 
 ## 快速开始
 
+[在线驾驶舱](https://c30-concrete-a-trial.vercel.app/) · [在线后台日志](https://c30-concrete-a-trial.vercel.app/backend-console.html)
+
+在线演示可直接体验 NORMAL、DRY、WET 三个工况，台账与运行日志保存在当前浏览器。
+
 需要 Node.js 22+ 和 Python 3。在项目根目录运行：
 
 ```bash
@@ -254,3 +258,17 @@ GLM_MODEL=glm-4
 ```
 
 通过 `/api/health` 的 `glm.configured` 检查密钥是否已加载，再从研判响应的 `result.decisionMeta.decisionEngine` 确认该次运行采用的引擎。
+
+## Vercel 部署
+
+构建脚本用 Git 中提交的 300 条 C30 规则样例生成数据快照。Vercel 的 Node.js 函数执行规则研判，浏览器携带签名后的演示台账和日志，刷新后可继续查询。正面复核读取公开标注素材。
+
+从 Git 克隆项目后，在仓库根目录用 Python 3 构建，再通过已登录的 Vercel CLI 部署预览。
+
+```bash
+python3 deploy/vercel/build.py
+cd deploy/vercel
+npx vercel deploy --prebuilt
+```
+
+[部署源码](deploy/vercel/)
