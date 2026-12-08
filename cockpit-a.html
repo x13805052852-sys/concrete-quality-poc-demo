@@ -1607,7 +1607,7 @@
         </div>
         <div class="modal-footer">
           <button class="modal-btn modal-btn-cancel" onclick="cancelAdjust()">转人工处理</button>
-          <button class="modal-btn modal-btn-confirm" onclick="confirmAdjust()">授权调整</button>
+          <button class="modal-btn modal-btn-confirm" onclick="confirmAdjust(this)">模拟延长搅拌</button>
         </div>
       </div>
     </div>
@@ -1661,7 +1661,8 @@
         </div>
       </div>
       <div class="footer-right">
-        <button class="btn btn-primary" id="approveBtn" onclick="approve()">人工确认放行</button>
+        <button class="btn btn-secondary" id="retestBtn" onclick="$('retestDialog').showModal()" hidden>录入复检</button>
+        <button class="btn btn-primary" id="approveBtn" onclick="approve()" disabled>人工确认放行</button>
       </div>
     </footer>
   </div>
@@ -1671,6 +1672,20 @@
     <img id="frontDetailsImage" alt="正面标注大图" style="width:100%;max-height:65vh;object-fit:contain;margin:12px 0">
     <p id="frontDetailsData" style="white-space:pre-line;line-height:1.65;padding:12px;background:#f5f8fc;border-radius:8px"></p>
     <form method="dialog" style="margin-top:12px"><button class="btn btn-secondary">关闭</button></form>
+  </dialog>
+  <dialog id="retestDialog" aria-labelledby="retestTitle" style="margin:auto;width:min(420px,94vw);padding:20px;border:1px solid #dce4ed;border-radius:12px">
+    <h2 id="retestTitle">录入复检读数</h2>
+    <form id="retestForm" onsubmit="submitRetest(event)" style="display:grid;gap:10px;margin-top:12px">
+      <label>坍落度（mm） <input type="number" name="slump" min="0" step="any" required></label>
+      <label>扩展度（mm） <input type="number" name="spread" min="0" step="any" required></label>
+      <label>倒坍时间（s） <input type="number" name="slumpTime" min="0" step="any" required></label>
+      <label>浆体富裕度（%） <input type="number" name="pasteRichness" min="0" step="any" required></label>
+      <p id="retestMessage" role="status"></p>
+      <div>
+        <button class="btn btn-secondary" type="button" onclick="$('retestDialog').close()">取消</button>
+        <button class="btn btn-primary" type="submit">保存演示复检</button>
+      </div>
+    </form>
   </dialog>
   <script>
     const state = {
@@ -2103,7 +2118,7 @@
       const batchId = state.agentBatch?.batchId || `LS-C30-${String(state.batchCounter).padStart(3, '0')}`;
 
       // 添加到历史记录
-      const slump = state.prediction.slump ?? (state.caseType === 0 ? 185 : 178);
+      const slump = state.agentPayload?.ledger?.retestSlump ?? state.prediction.slump;
       state.history.unshift({
         id: batchId,
         slump: slump,
@@ -2281,6 +2296,10 @@
       normalInspection = null;
       abnormalDetails = '';
       $('frontDetails').close();
+      $('retestDialog').close();
+      $('retestForm').reset();
+      $('retestMessage').textContent = '';
+      $('retestBtn').hidden = true;
       reviewVersion++;
       reviewPending = false;
       abnormalTicks = 0;
@@ -2314,7 +2333,7 @@
       $('batchSelect').disabled = false;
       $('refreshBatchBtn').disabled = false;
       $('approveBtn').textContent = '人工确认放行';
-      $('approveBtn').disabled = false;
+      $('approveBtn').disabled = true;
       $('liveCurrent').textContent = '--';
       $('currentStatus').textContent = '--';
       $('frameNo').textContent = '--';
@@ -2636,10 +2655,9 @@
 
         let value;
         if (useRealSeries) {
-          // 真实时序：按 tick 索引取点，超出范围则循环并加微小噪声模拟实时抖动
+          // 样例时序按原始值播放，告警依据与后台校验一致。
           const idx = (state.streamTick - 1) % realSeries.length;
-          const noise = (Math.random() - 0.5) * 0.3;
-          value = Math.round((realSeries[idx] + noise) * 10) / 10;
+          value = realSeries[idx];
         } else {
           // 降级：公式生成
           const t = state.streamTick / 20;
@@ -2987,6 +3005,12 @@
       const predictions = getAgentPredictions();
       const agentDecision = state.agentResult?.decision;
       const qualified = isAgentQualified() && !frameEvidence;
+      const workflow = state.agentPayload?.ledger;
+      if (workflow?.status === '已放行') {
+        showReleaseConfirmation(workflow.releaseTime);
+        return;
+      }
+      $('approveBtn').disabled = !qualified || workflow?.status !== '待放行';
       state.prediction = predictions;
 
       $('predictSlump').textContent = predictions.slump;
@@ -3063,7 +3087,7 @@
           };
           $('frameEvidence').append(document.createElement('br'), link);
         }
-        const canAdjust = highCurrent && !isAgentQualified() && /干/.test(visual.dryWetState || '');
+        const canAdjust = workflow?.status === '待复检' && highCurrent && !isAgentQualified() && /干/.test(visual.dryWetState || '');
         $('failModal').querySelector('.modal-btn-confirm').hidden = !canAdjust;
         $('failModal').querySelector('.modal-title').textContent = '批次异常 · 需人工确认';
         $('modalSuggestion').textContent = canAdjust ? agentDecision?.actionSuggestion || '请核对调整方案' : '暂停放行，转人工复检。';
@@ -3080,102 +3104,78 @@
       }
     }
 
-    function confirmAdjust() {
-      $('failModal').classList.remove('show');
-      addLog('质检员授权调整方案', 'success');
-      addLog('开始执行授权调整: 延长搅拌30秒 + 补水2L', 'warn');
-
-      // P1-#7: HITL操作走后端，记录授权调整
-      submitHitlAction('adjust', '延长搅拌30秒 + 补水2L');
-
-      $('loopStatus').className = 'loop-status adjusting';
-      $('loopTitle').textContent = '授权调整中';
-      $('loopDetail').textContent = '已获人工授权: 延长搅拌30秒 + 补水2L...';
-
-      // 模拟调整过程
-      setTimeout(() => {
-        addLog('延长搅拌完成');
-        addLog('补水量: 2L');
-      }, 1000);
-
-      setTimeout(() => {
-        addLog('重新采样分析...');
-        $('agentState').textContent = '重新研判中...';
-      }, 2000);
-
-      setTimeout(() => {
-        // 调整后的新数据
-        $('approveBtn').disabled = false;
-        state.stage = 3;  // 设置为研判完成状态，允许确认放行
-        state.prediction = { slump: 178, spread: 445, slumpTime: 5.8, pasteRich: 17.2 };
-
-        $('predictSlump').textContent = '178';
-        $('predictSpread').textContent = '445';
-        $('predictSlumpTime').textContent = '5.8';
-        $('predictPasteRich').textContent = '17.2';
-
-        $('judgeResult').textContent = '合格';
-        $('judgeResult').className = 'decision-result ok';
-        $('judgeReason').textContent = '调整后: 坍落度178mm、扩展度445mm、倒坍时间5.8s';
-        $('strategy').textContent = '建议放行';
-        $('strategy').className = 'decision-result ok';
-        $('strategyDetail').textContent = '生成放行建议 → 质检员确认 → 质量台账归档';
-        $('rootCause').textContent = '经授权调整后，四项指标均已达到目标范围。';
-        state.decision = {
-          judgment: '合格',
-          strategy: '建议放行',
-          rootCause: '经授权调整后，四项指标均已达到目标范围。'
-        };
-
-        $('decisionBox').className = 'decision-box judged';
-        $('glmStatus').textContent = '已判定';
-        $('agentState').textContent = '研判完成';
-        $('agentTraceNote').textContent = '授权调整后重新研判合格；等待质检员确认放行并归档。';
-
-        // 更新台账
-        $('lSlump').textContent = '178mm (调整后合格)';
-        $('lSpread').textContent = '445mm (调整后合格)';
-        $('lSlumpTime').textContent = '5.8s (合格)';
-        $('lPasteRich').textContent = '17.2% (合格)';
-        $('lAgentJudge').textContent = '合格(调整后)';
-        $('lStrategy').textContent = '建议放行';
-
-        addLog('重新研判完成: 合格', 'success');
-        setAgentTrace(6);
-        updateSteps();
-        executeClosedLoop();
-      }, 3000);
+    async function confirmAdjust(button) {
+      const ledger = state.agentPayload?.ledger;
+      if (!ledger || ledger.status !== '待复检') return;
+      button.disabled = true;
+      try {
+        const response = await fetch('/api/execute-action', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ batchId: ledger.batchId, action: 'extend_mixing', magnitude: 30 })
+        });
+        const data = await response.json();
+        if (!response.ok || !data.ok) throw new Error(data.error || '调整模拟失败');
+        if (state.agentPayload?.ledger !== ledger) return;
+        const { before, simulatedAdjustment } = data;
+        $('modalSuggestion').textContent =
+          `模拟结果 · 坍落度 ${before.slump} → ${simulatedAdjustment.predictedSlump} mm，扩展度 ${before.spread} → ${simulatedAdjustment.predictedSpread} mm。请转人工复检。`;
+        addLog('调整模拟完成，等待人工复检', 'warn');
+      } catch (error) {
+        addLog(`调整模拟失败: ${error.message}`, 'error');
+      } finally {
+        button.disabled = false;
+      }
     }
 
-    // P1-#7: 提交HITL操作到后端
-    async function submitHitlAction(actionType, remark) {
-      const batchId = state.selectedBatchId || state.agentBatch?.batchId;
-      if (!batchId) {
-        addLog(`HITL操作未提交: 缺少batchId`, 'warn');
-        return null;
-      }
-      if (location.protocol === 'file:') {
-        addLog(`HITL操作(${actionType})未提交: file模式无后端`, 'warn');
+    async function submitHitlAction(actionType, { remark, readings } = {}) {
+      const ledger = state.agentPayload?.ledger;
+      if (!ledger?.ledgerId) {
+        addLog('人工操作需要一条已归档的批次研判', 'warn');
         return null;
       }
       try {
-        const res = await fetch('/api/hitl-action', {
+        const response = await fetch('/api/hitl-action', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ batchId, actionType, operator: '质检员', remark })
+          body: JSON.stringify({ batchId: ledger.batchId, ledgerId: ledger.ledgerId, actionType, remark, readings })
         });
-        const data = await res.json();
-        if (data.ok) {
-          const label = { adjust: '授权调整', release: '放行确认', manual: '转人工' }[actionType] || actionType;
-          addLog(`HITL操作已记录: ${label} actionId=${data.action?.actionId} 批次=${batchId}`, 'success');
-          if (data.releaseUpdate) {
-            addLog(`台账状态更新: ${data.releaseUpdate.status} 时间=${data.releaseUpdate.releaseTime}`, 'success');
-          }
-        }
+        const data = await response.json();
+        if (!response.ok || !data.ok) throw new Error(data.error || '台账更新失败');
+        if (state.agentPayload?.ledger !== ledger) return null;
+        ledger.status = data.releaseUpdate.status;
+        $('lReleaseStatus').textContent = ledger.status;
         return data;
       } catch (error) {
-        addLog(`HITL操作提交失败: ${error.message}`, 'error');
+        addLog(`人工操作失败: ${error.message}`, 'error');
         return null;
+      }
+    }
+
+    async function submitRetest(event) {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const readings = Object.fromEntries([...new FormData(form)].map(([key, value]) => [key, Number(value)]));
+      event.submitter.disabled = true;
+      try {
+        const data = await submitHitlAction('retest', { readings });
+        if (!data) {
+          $('retestMessage').textContent = '复检未保存，请查看运行日志。';
+          return;
+        }
+        const qualified = data.releaseUpdate.status === '复检合格待放行';
+        state.agentPayload.ledger.retestSlump = data.action.evidence.readings.slump;
+        $('approveBtn').disabled = !qualified;
+        $('lStrategy').textContent = qualified ? '复检合格，待人工确认放行' : '复检未通过，继续人工处理';
+        $('retestMessage').textContent = $('lStrategy').textContent;
+        if (qualified) {
+          $('retestDialog').close();
+          $('loopStatus').className = 'loop-status success';
+          $('loopTitle').textContent = '复检合格';
+          $('loopDetail').textContent = '演示复检已归档，等待质检员确认放行';
+        }
+      } finally {
+        event.submitter.disabled = false;
       }
     }
 
@@ -3295,7 +3295,7 @@
                 <th style="padding:6px;text-align:left;">站/线</th>
                 <th style="padding:6px;text-align:left;">标号</th>
                 <th style="padding:6px;text-align:left;">坍落度</th>
-                <th style="padding:6px;text-align:left;">判定</th>
+                <th style="padding:6px;text-align:left;">初次研判</th>
                 <th style="padding:6px;text-align:left;">引擎</th>
                 <th style="padding:6px;text-align:left;">放行状态</th>
                 <th style="padding:6px;text-align:left;">归档时间</th>
@@ -3311,7 +3311,7 @@
                   <td style="padding:6px;">${l.slump}mm</td>
                   <td style="padding:6px;color:${judgeColor(l.final_judgement)};">${l.final_judgement}</td>
                   <td style="padding:6px;color:${l.decision_engine === 'glm' ? 'var(--green)' : 'var(--yellow)'};">${l.decision_engine}</td>
-                  <td style="padding:6px;color:${statusColor(l.release_status)};">${l.release_status}</td>
+                  <td style="padding:6px;color:${statusColor(l.release_status)};">${l.release_status}${l.release_basis ? `（${l.release_basis}）` : ''}</td>
                   <td style="padding:6px;color:var(--text-muted);">${l.run_at}</td>
                 </tr>
               `).join('')}
@@ -3324,11 +3324,12 @@
       }
     }
 
-    function cancelAdjust() {
+    async function cancelAdjust() {
+      const result = await submitHitlAction('manual', { remark: '质检员选择转人工处理' });
+      if (!result || result.releaseUpdate.status !== '已转人工') return;
       $('failModal').classList.remove('show');
-      addLog('质检员选择转人工处理', 'error');
-      // P1-#7: HITL操作走后端，记录转人工
-      submitHitlAction('manual', '质检员选择转人工处理');
+      $('retestBtn').hidden = false;
+      addLog('质检员选择转人工处理', 'warn');
       if (state.streamInterval) {
         clearInterval(state.streamInterval);
         state.streamInterval = null;
@@ -3343,7 +3344,7 @@
       $('lStrategy').textContent = '待人工处理';
       $('statusText').textContent = '人工处理';
       $('startBtn').textContent = '开始监测';
-      $('approveBtn').textContent = '禁止直接放行';
+      $('approveBtn').disabled = true;
       $('agentTraceNote').textContent = '流程已转人工，Agent链路停止在HITL确认节点。';
       $('startBtn').disabled = false;
       $('batchSelect').disabled = false;
@@ -3381,7 +3382,7 @@
         $('lWave').textContent = batch.current?.fluctuation ?? '--';
 
         // 基本信息：放行状态 + 根因类别
-        $('lReleaseStatus').textContent = state.dbMeta?.status || batch.status || '待检';
+        $('lReleaseStatus').textContent = state.agentPayload?.ledger?.status ?? '待检';
         const catMap = {
           lump_tight: '报团过紧', segregation_loose: '松散离析', mix_deviation: '配比偏差',
           material_abnormal: '材料异常', current_abnormal: '电流异常', drywet_abnormal: '干湿异常'
@@ -3423,52 +3424,30 @@
     }
 
     function executeClosedLoop() {
-      $('loopStatus').className = 'loop-status executing';
-      $('loopTitle').textContent = '放行建议生成中';
-      $('loopDetail').textContent = '整理质检依据，等待人工确认放行...';
-      setAgentTrace(6);
-
-      addLog('开始生成放行建议和台账材料...', 'warn');
-
-      const steps = [
-        { delay: 300, text: '写入待审质量台账...', type: '' },
-        { delay: 600, text: '生成放行建议卡片', type: 'success' },
-        { delay: 900, text: '同步质检员确认入口...', type: '' },
-        { delay: 1200, text: '高风险动作保持人工确认', type: 'warn' },
-        { delay: 1500, text: '参数归档材料准备中...', type: '' },
-        { delay: 1800, text: '质检依据已归档到待确认台账', type: 'success' },
-        { delay: 2100, text: '等待人工确认放行', type: 'success' }
-      ];
-
-      steps.forEach(step => {
-        setTimeout(() => addLog(step.text, step.type), step.delay);
-      });
-
-      setTimeout(() => {
-        $('loopStatus').className = 'loop-status success';
-        $('loopTitle').textContent = '待人工确认';
-        $('loopDetail').textContent = '已完成: 判定依据 → 放行建议 → 待审台账';
-      }, 2100);
+      if (state.agentPayload?.ledger?.status !== '待放行') return;
+      $('loopStatus').className = 'loop-status success';
+      $('loopTitle').textContent = '待人工确认';
+      $('loopDetail').textContent = '批次研判已归档，等待确认放行';
     }
 
     async function approve() {
-      if (state.stage < 3) return;
-      if (state.decision.judgment === '不合格') {
-        addLog('异常批次尚未完成授权调整，禁止直接放行', 'error');
-        $('agentTraceNote').textContent = '异常批次必须先经过HITL授权调整或转人工处理，不能直接放行。';
-        setAgentTrace(5);
+      const ledger = state.agentPayload?.ledger;
+      if (state.stage !== 3 || !['待放行', '复检合格待放行'].includes(ledger?.status)) return;
+      const wasRetested = ledger.status === '复检合格待放行';
+      $('approveBtn').disabled = true;
+      const data = await submitHitlAction('release');
+      if (data?.releaseUpdate.status !== '已放行') {
+        if (state.agentPayload?.ledger === ledger) $('approveBtn').disabled = false;
         return;
       }
+      addLog('质检员确认放行，台账已更新', 'success');
+      if (!data.alreadyRecorded) updateHistory(wasRetested);
+      showReleaseConfirmation(data.releaseUpdate.releaseTime);
+    }
 
-      addLog('质检员确认放行', 'success');
-
-      // P1-#7: 放行操作走后端，记录HITL并更新台账状态
-      await submitHitlAction('release', state.caseType === 1 ? '调整后复检合格放行' : '正常放行');
-
-      // 更新历史数据 - 检查是否是调整后的批次
-      const wasAdjusted = state.caseType === 1 && state.prediction.slump === 178;
-      updateHistory(wasAdjusted);
-
+    function showReleaseConfirmation(releaseTime) {
+      $('retestBtn').hidden = true;
+      $('lReleaseStatus').textContent = '已放行';
       state.stage = 4;
       state.monitoring = false;  // 重置监测状态，允许下一轮启动
       if (state.streamInterval) {
@@ -3481,11 +3460,11 @@
       $('approveBtn').textContent = '已确认放行';
       $('approveBtn').disabled = true;
       $('lHumanConfirm').textContent = '已确认';
-      $('lReleaseTime').textContent = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+      $('lReleaseTime').textContent = releaseTime ?? '--';
 
       $('loopStatus').className = 'loop-status success';
       $('loopTitle').textContent = '放行确认完成';
-      $('loopDetail').textContent = '质检员已确认，出料与台账归档完成';
+      $('loopDetail').textContent = '质检员已确认，演示台账已归档';
       $('agentTraceNote').textContent = '本批次完成：Agent输出建议，质检员确认后完成放行和台账归档。';
       setAgentTrace(7);
 

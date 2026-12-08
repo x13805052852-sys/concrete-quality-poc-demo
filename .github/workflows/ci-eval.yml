@@ -43,7 +43,7 @@ jobs:
         env:
           # CI 不配 GLM_API_KEY，全部走规则降级，保证可重复
           GLM_API_KEY: ""
-        run: node --test test.mjs
+        run: node --test test.mjs release-workflow.test.mjs
 
       - name: 混沌测试（故障降级）
         working-directory: local-agent

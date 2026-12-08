@@ -2,6 +2,7 @@
 """数据库写操作和台账查询脚本。"""
 import argparse
 import json
+import math
 import sqlite3
 from datetime import datetime, timedelta
 
@@ -22,7 +23,18 @@ def now_iso():
 
 def insert_ledger(args):
     conn = connect(args.db)
+    conn.execute("BEGIN IMMEDIATE")
+    released = conn.execute(
+        "SELECT id, run_at, release_time FROM quality_ledger WHERE batch_id = ? AND release_status = '已放行' ORDER BY id DESC LIMIT 1",
+        (args.batch_id,),
+    ).fetchone()
+    if released:
+        conn.close()
+        return {"ok": True, "ledgerId": released["id"], "batchId": args.batch_id,
+                "runAt": released["run_at"], "status": "已放行", "releaseTime": released["release_time"]}
+
     run_at = now_iso()
+    status = "待放行" if args.release_eligible else "待复检"
     cur = conn.execute(
         """
         INSERT INTO quality_ledger
@@ -33,7 +45,7 @@ def insert_ledger(args):
            risk_level, final_judgement, action_suggestion,
            decision_engine, glm_model, glm_latency_ms, total_duration_ms,
            run_at, release_status)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '待放行')
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (args.batch_id, args.plant, args.line, args.grade, args.production_time,
          args.visual, args.current, args.mix,
@@ -46,12 +58,12 @@ def insert_ledger(args):
          args.engine, args.glm_model or None,
          int(args.glm_latency) if args.glm_latency else None,
          int(args.total_duration) if args.total_duration else None,
-         run_at),
+         run_at, status),
     )
     conn.commit()
     ledger_id = cur.lastrowid
     conn.close()
-    return {"ok": True, "ledgerId": ledger_id, "batchId": args.batch_id, "runAt": run_at}
+    return {"ok": True, "ledgerId": ledger_id, "batchId": args.batch_id, "runAt": run_at, "status": status}
 
 
 def insert_hitl(args):
@@ -70,32 +82,92 @@ def insert_hitl(args):
     return {"ok": True, "actionId": action_id, "batchId": args.batch_id, "createdAt": created_at}
 
 
-def update_release(args):
-    conn = connect(args.db)
-    release_time = now_iso()
-    # 只更新该批次最近一条待放行的台账记录，避免历史归档被反复覆盖
-    row = conn.execute(
-        """
-        SELECT id FROM quality_ledger
-        WHERE batch_id = ? AND release_status = '待放行'
-        ORDER BY id DESC LIMIT 1
-        """,
-        (args.batch_id,),
-    ).fetchone()
-    if row is None:
-        conn.close()
-        return {"ok": False, "batchId": args.batch_id, "reason": "无待放行的台账记录"}
-    conn.execute(
-        """
-        UPDATE quality_ledger
-        SET release_status = ?, release_time = ?, released_by = ?
-        WHERE id = ?
-        """,
-        (args.status, release_time, args.released_by, row["id"]),
-    )
-    conn.commit()
-    conn.close()
-    return {"ok": True, "batchId": args.batch_id, "ledgerId": row["id"], "status": args.status, "releaseTime": release_time}
+def evaluate_retest(conn, grade, readings):
+    metrics = ("slump", "spread", "slumpTime", "pasteRichness")
+    if not isinstance(readings, dict) or any(
+        type(readings.get(metric)) not in (float, int) or not math.isfinite(readings[metric])
+        or readings[metric] < 0 for metric in metrics
+    ):
+        return None
+    rules = {
+        row["metric"]: row for row in conn.execute(
+            "SELECT metric, min_value, max_value FROM quality_rules WHERE concrete_grade = ?",
+            (grade,),
+        )
+    }
+    failed = []
+    for metric in metrics:
+        bounds = rules.get(metric)
+        if not bounds or all(value is None for value in (bounds["min_value"], bounds["max_value"])):
+            failed.append(metric)
+            continue
+        value = readings[metric]
+        if ((bounds["min_value"] is not None and value < bounds["min_value"])
+                or (bounds["max_value"] is not None and value > bounds["max_value"])):
+            failed.append(metric)
+    return {"readings": {metric: readings[metric] for metric in metrics}, "failedMetrics": failed}
+
+
+def apply_hitl(args):
+    data = json.loads(args.payload)
+    batch_id = data["batchId"]
+    ledger_id = data["ledgerId"]
+    action = data["actionType"]
+    operator = data["operator"]
+    with connect(args.db) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            """SELECT id, concrete_grade, final_judgement, risk_level, release_status, release_time
+               FROM quality_ledger WHERE batch_id = ? ORDER BY id DESC LIMIT 1""",
+            (batch_id,),
+        ).fetchone()
+        if not row or row["id"] != ledger_id:
+            return {"ok": False, "statusCode": 409, "error": "当前批次研判已变更或尚未归档，请重新监测"}
+
+        previous = row["release_status"]
+        update = {"batchId": batch_id, "ledgerId": ledger_id, "status": previous, "releaseTime": row["release_time"]}
+        if previous == "已放行":
+            if action == "release":
+                return {"ok": True, "releaseUpdate": update, "alreadyRecorded": True}
+            return {"ok": False, "statusCode": 409, "error": "本批次已放行"}
+
+        evidence = {"ledgerId": ledger_id}
+        recorded_at = now_iso()
+        if action == "release":
+            initial_pass = previous == "待放行" and row["final_judgement"] == "合格" and row["risk_level"] == "低"
+            if not initial_pass and previous != "复检合格待放行":
+                return {"ok": False, "statusCode": 409, "error": "当前批次缺少有效合格记录，需完成复检后放行"}
+            evidence["basis"] = "复检合格" if previous == "复检合格待放行" else "初检合格"
+            status = "已放行"
+        elif action == "manual":
+            if previous == "已转人工":
+                return {"ok": True, "releaseUpdate": update, "alreadyRecorded": True}
+            status = "已转人工"
+        elif action == "retest":
+            if previous not in ("已转人工", "复检合格待放行"):
+                return {"ok": False, "statusCode": 409, "error": "请先将批次转人工处理"}
+            retest = evaluate_retest(conn, row["concrete_grade"], data.get("readings"))
+            if retest is None:
+                return {"ok": False, "statusCode": 400, "error": "请提供四项有效复检读数"}
+            evidence.update(retest, source="演示环境人工录入")
+            status = "已转人工" if retest["failedMetrics"] else "复检合格待放行"
+        else:
+            return {"ok": False, "statusCode": 400, "error": "不支持的人工操作"}
+
+        release_time = recorded_at if action == "release" else None
+        conn.execute(
+            "UPDATE quality_ledger SET release_status = ?, release_time = ?, released_by = ? WHERE id = ?",
+            (status, release_time, operator if release_time else None, ledger_id),
+        )
+        cursor = conn.execute(
+            """INSERT INTO hitl_actions (batch_id, action_type, operator, remark, extra_json, created_at)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (batch_id, action, operator, data["remark"], json.dumps(evidence, ensure_ascii=False), recorded_at),
+        )
+        update.update(status=status, releaseTime=release_time)
+        return {"ok": True, "releaseUpdate": update,
+                "action": {"actionId": cursor.lastrowid, "batchId": batch_id,
+                           "createdAt": recorded_at, "evidence": evidence}}
 
 
 def query_ledger(args):
@@ -106,9 +178,13 @@ def query_ledger(args):
                slump, spread, slump_time, paste_richness,
                current_avg_a, water_cement_ratio, paste_aggregate_ratio, root_cause_category,
                risk_level, final_judgement, decision_engine,
-               run_at, release_status, release_time, released_by
-        FROM quality_ledger
-        ORDER BY run_at DESC
+               run_at, release_status, release_time, released_by,
+               (SELECT json_extract(h.extra_json, '$.basis') FROM hitl_actions h
+                WHERE h.batch_id = q.batch_id AND h.action_type = 'release'
+                  AND json_extract(CASE WHEN json_valid(h.extra_json) THEN h.extra_json END, '$.ledgerId') = q.id
+                ORDER BY h.id DESC LIMIT 1) AS release_basis
+        FROM quality_ledger q
+        ORDER BY id DESC
         LIMIT ?
         """,
         (args.limit,),
@@ -121,14 +197,19 @@ def query_hitl(args):
     conn = connect(args.db)
     rows = conn.execute(
         """
-        SELECT id, batch_id, action_type, operator, remark, created_at
+        SELECT id, batch_id, action_type, operator, remark, extra_json, created_at
         FROM hitl_actions
         WHERE batch_id = ?
-        ORDER BY created_at ASC
+        ORDER BY id ASC
         """,
         (args.batch_id,),
     ).fetchall()
     conn.close()
+    for row in rows:
+        try:
+            row["evidence"] = json.loads(row.pop("extra_json") or "{}")
+        except ValueError:
+            row["evidence"] = {}
     return {"ok": True, "batchId": args.batch_id, "actions": rows}
 
 
@@ -265,6 +346,7 @@ def main():
     p1.add_argument("--glm-model", default="")
     p1.add_argument("--glm-latency", default="")
     p1.add_argument("--total-duration", default="")
+    p1.add_argument("--release-eligible", action="store_true")
 
     p2 = sub.add_parser("insert-hitl")
     p2.add_argument("--db", required=True)
@@ -273,11 +355,9 @@ def main():
     p2.add_argument("--operator", default="质检员")
     p2.add_argument("--remark", default="")
 
-    p3 = sub.add_parser("update-release")
+    p3 = sub.add_parser("apply-hitl")
     p3.add_argument("--db", required=True)
-    p3.add_argument("--batch-id", required=True)
-    p3.add_argument("--status", required=True)
-    p3.add_argument("--released-by", default="质检员")
+    p3.add_argument("--payload", required=True)
 
     p4 = sub.add_parser("query-ledger")
     p4.add_argument("--db", required=True)
@@ -312,7 +392,7 @@ def main():
     handlers = {
         "insert-ledger": insert_ledger,
         "insert-hitl": insert_hitl,
-        "update-release": update_release,
+        "apply-hitl": apply_hitl,
         "query-ledger": query_ledger,
         "query-hitl": query_hitl,
         "insert-run-log": insert_run_log,
