@@ -33,7 +33,7 @@
 node server.mjs
 ```
 
-打开 [驾驶舱](http://127.0.0.1:8787/)，在批次下拉框选择前三项之一，点击「开始监测」。
+服务启动后，在本机浏览器输入 `http://127.0.0.1:8787/`，在批次下拉框选择前三项之一，点击「开始监测」。
 
 ## 质检工作流
 
@@ -154,7 +154,7 @@ graph TD
 - **Agent 运行日志**可按批次号查询输入、规则判断、质量研判、处置分支和归档各节点的记录与耗时。
 - **批次研判详情**显示所用数据源、研判引擎、风险与处置建议。使用本地规则时显示 0 次工具调用。启用 GLM 后，可查看实际工具调用的名称、参数、耗时和返回结果。
 
-打开[后台日志](http://127.0.0.1:8787/backend-console.html)，点击「触发异常批次」即可复现截图中的查询流程。驾驶舱提交的放行确认、转人工等操作记录可通过台账和处置接口按批次核对。
+在本地后台日志页点击「触发异常批次」，可复现截图中的查询流程。驾驶舱提交的放行确认、转人工等操作记录可通过台账和处置接口按批次核对。
 
 ## C30 样例规则
 
@@ -206,10 +206,10 @@ graph TD
 
 三列来自同一轮早期三状态模型，按原图状态分组。置信度阈值 **0.15** 时，60 张回看图共输出 **626 个候选框**。点击图片可查看原尺寸预测框。
 
-后续实验的完整图集：
+后续实验的完整图集可在本地服务启动后查看。
 
-- [60 张料团检测回看](docs/workbench/detection-review/index.html) · 可按状态筛选，查看参考框、旧模型预测、本轮预测及纹理采样。
-- [63 张整图分类对照](docs/workbench/texture-review/index.html) · 逐张查看 45 张合成盲测图与 18 张留出的验证／测试图。
+- **60 张料团检测回看**。在本机浏览器输入 `http://127.0.0.1:8787/docs/workbench/detection-review/index.html`，可按状态筛选并对照参考框、两版模型预测和纹理采样。
+- **63 张整图分类对照**。在本机浏览器输入 `http://127.0.0.1:8787/docs/workbench/texture-review/index.html`，可逐张查看 45 张合成盲测图与 18 张留出的验证／测试图。
 
 ### 训练迭代
 
@@ -248,7 +248,7 @@ graph TD
 - **批次规则回测**。300 条 SQLite 规则样例上，合格／异常 F1 为 1.000，坍落度 MAE 为 3.66 mm。可运行 `node local-agent/evaluate.mjs` 复查规则与样例的一致性。[完整评估记录](local-agent/eval-result.json)
 - **端到端演示**。在同一页面连续跑完 NORMAL、DRY、WET。正常确认放行，偏干和偏湿转人工，三条操作均在 SQLite 台账中核对通过。
 
-三个场景共用侧面回放，正面展示各自的标注素材。电流、批次特征与台账由本地 SQLite 提供，Agent 默认使用 C30 规则生成研判和处置建议。[后台日志](http://127.0.0.1:8787/backend-console.html) · [系统架构](docs/architecture.md)
+三个场景共用侧面回放，正面展示各自的标注素材。电流、批次特征与台账由本地 SQLite 提供，Agent 默认使用 C30 规则生成研判和处置建议。[系统架构](docs/architecture.md)
 
 ## 接口与项目目录
 
@@ -259,7 +259,7 @@ graph TD
 | 处置记录、台账与日志 | `POST /api/hitl-action`、`GET /api/ledger`、`GET /api/agent-run-logs?batchId=…` |
 | 后端调整模拟 | `POST /api/execute-action`，返回调整前后指标和重新研判结果 |
 
-- [驾驶舱](cockpit-a.html)与[后台页](backend-console.html)由 [Node.js 服务](server.mjs)提供。
+- 驾驶舱与后台页由 [Node.js 服务](server.mjs)提供。
 - [Agent 主流程](local-agent/agent.mjs)、[数据适配器](local-agent/adapters/)及 [SQLite 样例数据库](local-agent/db/quality-agent-demo.sqlite)位于 `local-agent/`。
 - 三场景截图在 `docs/demo/`，训练曲线、逐轮 CSV 和完整图集在 `docs/workbench/`。
 
@@ -288,8 +288,8 @@ node server.mjs
 
 | 页面 | 本地地址 |
 | :--- | :--- |
-| 质检驾驶舱 | [http://127.0.0.1:8787/](http://127.0.0.1:8787/) |
-| 后台日志与质量台账 | [http://127.0.0.1:8787/backend-console.html](http://127.0.0.1:8787/backend-console.html) |
+| 质检驾驶舱 | `http://127.0.0.1:8787/` |
+| 后台日志与质量台账 | `http://127.0.0.1:8787/backend-console.html` |
 
 服务默认监听本机的 `127.0.0.1:8787`。端口被占用时，macOS 或 Linux 上可用 `PORT=8799 node server.mjs` 改用 8799，并在访问地址中替换端口。停止服务时按 `Ctrl+C`。
 
