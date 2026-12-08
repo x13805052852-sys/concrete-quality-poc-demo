@@ -8,6 +8,7 @@ import { spawnSync } from "node:child_process";
 import { runQualityAgent, toLedgerRecord } from "./local-agent/agent.mjs";
 import { loadEnv } from "./local-agent/env.mjs";
 import { getAllAdapterMeta } from "./local-agent/adapters/index.mjs";
+import { reviewBatchFrame } from "./local-agent/vision-replay.mjs";
 import { AGENT_TOOLS, executeTool } from "./local-agent/agent-tools.mjs";
 import {
   insertLedgerRecord,
@@ -43,17 +44,19 @@ const CASES = {
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8",
-  ".mjs": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
   ".json": "application/json; charset=utf-8",
-  ".md": "text/markdown; charset=utf-8",
   ".png": "image/png",
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
-  ".svg": "image/svg+xml",
   ".mp4": "video/mp4"
 };
+
+const PUBLIC_FILES = new Set([
+  "/cockpit-a.html", "/backend-console.html", "/concrete-quality-poc-demo.html",
+  "/docs/workbench/detection-review/index.html", "/docs/workbench/texture-review/index.html",
+  "/assets/review/PAIR-037/result.json", "/local-agent/eval-result.json"
+]);
+const PUBLIC_MEDIA = /^\/(?:assets|docs\/(?:demo|workbench))\/(?:[\p{L}\p{N}_-]+\/)*[\p{L}\p{N}_-][\p{L}\p{N}_.-]*\.(?:png|jpe?g|mp4)$/iu;
 
 function sendJson(res, statusCode, payload) {
   const body = JSON.stringify(payload, null, 2);
@@ -240,7 +243,7 @@ async function handleRunAgent(req, res, url) {
   }
 
   if (GLM_API_KEY) {
-    pushEvent("GLM", `调用GLM质量研判节点 model=${GLM_MODEL} apiKey=****${GLM_API_KEY.slice(-4)}`);
+    pushEvent("GLM", `调用GLM质量研判节点 model=${GLM_MODEL}`);
   } else {
     pushEvent("GLM", `GLM_API_KEY未配置，质量研判节点将降级到规则研判（结果标注 decisionEngine=rule-fallback）`, { decisionEngine: "rule-fallback" });
   }
@@ -249,7 +252,8 @@ async function handleRunAgent(req, res, url) {
   const dbRules = dbMeta?.rules || null;
   // 传 dbMeta 给适配层，用于登记电流时序点位数和当日基准来源
   // 传 expectedCaseType 给台账节点，用于写出 expectedRootCause（ground truth，仅评估用）
-  const result = await runQualityAgent(batch, { rules: dbRules, dbMeta, expectedCaseType: normalizedCase });
+  const visualReview = await reviewBatchFrame(batch.batchId);
+  const result = await runQualityAgent(batch, { rules: dbRules, dbMeta, visualReview, expectedCaseType: normalizedCase });
   const meta = result.decisionMeta || {};
   const reportPath = persistLatestResult(normalizedCase, result);
 
@@ -314,33 +318,43 @@ async function handleRunAgent(req, res, url) {
   });
 }
 
-function serveStatic(req, res, url) {
-  let pathname = decodeURIComponent(url.pathname);
-  if (pathname === "/") pathname = "/cockpit-a.html";
-
-  const requestedPath = path.normalize(path.join(__dirname, pathname));
-  if (!requestedPath.startsWith(__dirname)) {
-    sendJson(res, 403, { ok: false, error: "Forbidden" });
+async function serveStatic(req, res, url) {
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    sendJson(res, 405, { ok: false, error: "Method not allowed" });
     return;
   }
-
-  fs.readFile(requestedPath, (error, content) => {
-    if (error) {
-      sendJson(res, error.code === "ENOENT" ? 404 : 500, {
-        ok: false,
-        error: error.code === "ENOENT" ? "Not found" : error.message
-      });
+  let pathname;
+  try {
+    pathname = url.pathname === "/" ? "/cockpit-a.html" : decodeURIComponent(url.pathname);
+  } catch {
+    sendJson(res, 404, { ok: false, error: "Not found" });
+    return;
+  }
+  if (!PUBLIC_FILES.has(pathname) && !PUBLIC_MEDIA.test(pathname)) {
+    sendJson(res, 404, { ok: false, error: "Not found" });
+    return;
+  }
+  try {
+    const root = await fs.promises.realpath(__dirname);
+    const requestedPath = path.join(root, pathname);
+    const resolvedPath = await fs.promises.realpath(requestedPath);
+    const stats = await fs.promises.stat(resolvedPath);
+    if (resolvedPath !== requestedPath || !stats.isFile()) {
+      sendJson(res, 404, { ok: false, error: "Not found" });
       return;
     }
 
-    const ext = path.extname(requestedPath).toLowerCase();
+    const content = req.method === "HEAD" ? undefined : await fs.promises.readFile(resolvedPath);
     res.writeHead(200, {
-      "Content-Type": MIME_TYPES[ext] || "application/octet-stream",
-      "Access-Control-Allow-Origin": "*",
+      "Content-Type": MIME_TYPES[path.extname(pathname).toLowerCase()],
+      "Content-Length": stats.size,
+      "X-Content-Type-Options": "nosniff",
       "Cache-Control": "no-cache, no-store, must-revalidate"
     });
     res.end(content);
-  });
+  } catch {
+    sendJson(res, 404, { ok: false, error: "Not found" });
+  }
 }
 
 const server = http.createServer(async (req, res) => {
@@ -379,7 +393,6 @@ const server = http.createServer(async (req, res) => {
         glm: {
           configured: Boolean(GLM_API_KEY),
           model: GLM_MODEL,
-          keySuffix: GLM_API_KEY ? `****${GLM_API_KEY.slice(-4)}` : null,
           apiBase: process.env.GLM_API_BASE || "https://open.bigmodel.cn/api/paas/v4/chat/completions"
         },
         // 数据接入适配层：明确区分本地模拟实现与尚未现场验证的接口骨架
@@ -665,7 +678,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    serveStatic(req, res, url);
+    await serveStatic(req, res, url);
   } catch (error) {
     sendJson(res, 500, {
       ok: false,

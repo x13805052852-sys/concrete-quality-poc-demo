@@ -92,10 +92,10 @@ export async function executeTool(toolName, args, context = {}) {
   try {
     switch (toolName) {
       case "query_history_batches":
-        result = await toolQueryHistory(args);
+        result = await toolQueryHistory(args, context);
         break;
       case "check_material_inventory":
-        result = await toolCheckInventory(args);
+        result = await toolCheckInventory(args, context);
         break;
       case "simulate_adjustment":
         result = await toolSimulateAdjustment(args);
@@ -113,25 +113,25 @@ export async function executeTool(toolName, args, context = {}) {
 }
 
 // 工具1：查历史同类批次
-async function toolQueryHistory(args) {
+async function toolQueryHistory(args, { batch } = {}) {
   const ledger = dbClient.queryLedger(50);
-  if (!ledger || !Array.isArray(ledger.records)) {
+  if (!Array.isArray(ledger?.ledger) || !batch?.productionTime) {
     return { found: 0, records: [], note: "台账库为空或不可用" };
   }
-  let records = ledger.records.filter(r => r.concreteGrade === args.concreteGrade);
+  let records = ledger.ledger.filter(r => r.concrete_grade === args.concreteGrade
+    && r.batch_id !== batch.batchId && r.production_time < batch.productionTime && r.run_at < batch.productionTime);
   if (args.rootCauseCategory) {
-    records = records.filter(r => r.rootCauseCategory === args.rootCauseCategory);
+    records = records.filter(r => r.root_cause_category === args.rootCauseCategory);
   }
-  const limit = args.limit || 5;
+  const limit = Number.isInteger(args.limit) ? Math.max(1, Math.min(10, args.limit)) : 5;
   const sliced = records.slice(0, limit).map(r => ({
-    batchId: r.batchId,
-    grade: r.concreteGrade,
-    judgement: r.finalJudgement,
-    risk: r.riskLevel,
-    rootCause: r.rootCauseCategory,
-    action: (r.actionSuggestion || "").slice(0, 80),
+    batchId: r.batch_id,
+    grade: r.concrete_grade,
+    judgement: r.final_judgement,
+    risk: r.risk_level,
+    rootCause: r.root_cause_category,
     slump: r.slump,
-    releaseStatus: r.releaseStatus
+    releaseStatus: r.release_time && r.release_time < batch.productionTime ? r.release_status : null
   }));
   return {
     found: records.length,
@@ -141,10 +141,11 @@ async function toolQueryHistory(args) {
 }
 
 // 工具2：查库存状态
-async function toolCheckInventory(args) {
-  // POC：库存状态在 query_case.py 已查到 context.materialStatus，通过 context 传入
-  // 生产环境：调用 erp-adapter.getMaterialStatus(batchId)
-  const status = context_materialCache[args.batchId] || "正常";
+async function toolCheckInventory(args, { batch } = {}) {
+  const status = args.batchId === batch?.batchId ? batch.context?.materialStatus : null;
+  if (typeof status !== "string" || !status.trim()) {
+    return { batchId: args.batchId, materialStatus: null, isAbnormal: null, note: "缺少该批次的材料记录，请人工核实" };
+  }
   return {
     batchId: args.batchId,
     materialStatus: status,
@@ -199,18 +200,17 @@ async function toolSimulateAdjustment(args) {
 
 // 工具4：查标号规则
 async function toolGetGradeRules(args, context) {
-  const rules = context.rules || [];
-  const gradeRules = rules.filter(r => (r.concreteGrade || r.concrete_grade) === args.concreteGrade);
+  const rows = Array.isArray(context.rules) ? context.rules : [];
+  const gradeRules = rows.filter(r => (r.concreteGrade || r.concrete_grade) === args.concreteGrade);
+  const targets = context.batch?.concreteGrade === args.concreteGrade ? context.rules?.targetRules : null;
+  const rules = gradeRules.length ? gradeRules.map(r => ({
+    metric: r.metric || r.metricName, label: r.label, min: r.minValue ?? r.min_value,
+    max: r.maxValue ?? r.max_value ?? null, unit: r.unit
+  })) : Object.entries(targets ?? {}).map(([metric, rule]) => ({ metric, ...rule }));
   return {
     concreteGrade: args.concreteGrade,
-    rules: gradeRules.map(r => ({
-      metric: r.metric || r.metricName,
-      label: r.label,
-      min: r.minValue ?? r.min_value,
-      max: r.maxValue ?? r.max_value,
-      unit: r.unit
-    })),
-    note: gradeRules.length > 0 ? `标号 ${args.concreteGrade} 共 ${gradeRules.length} 条规则` : "未找到该标号规则"
+    rules,
+    note: rules.length > 0 ? `标号 ${args.concreteGrade} 共 ${rules.length} 条规则` : "未找到该标号规则"
   };
 }
 
@@ -222,12 +222,6 @@ export function createToolCallLogger() {
     records() { return [...calls]; },
     totalDurationMs() { return calls.reduce((s, c) => s + (c.durationMs || 0), 0); }
   };
-}
-
-// 库存状态缓存（由 agent.mjs 在调用前注入当前批次的 materialStatus）
-const context_materialCache = {};
-export function setMaterialCache(batchId, status) {
-  if (batchId && status) context_materialCache[batchId] = status;
 }
 
 export { MAX_TOOL_ROUNDS };

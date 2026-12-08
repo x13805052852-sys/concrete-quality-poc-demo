@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { assembleBatchFromAdapters, getAllAdapterMeta } from "./adapters/index.mjs";
-import { AGENT_TOOLS, executeTool, createToolCallLogger, setMaterialCache, MAX_TOOL_ROUNDS } from "./agent-tools.mjs";
+import { AGENT_TOOLS, executeTool, createToolCallLogger, MAX_TOOL_ROUNDS } from "./agent-tools.mjs";
 import * as dbClient from "./db_client.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -85,7 +85,9 @@ function sleep(ms) {
 
 function evaluateRange(metric, value, targets = TARGETS) {
   const target = targets[metric];
-  if (!target) return null;
+  if (!Number.isFinite(value)) {
+    return { metric, label: target.label, value: null, unit: target.unit, status: "unavailable", message: `${target.label}暂无有效预测` };
+  }
 
   if (value < target.min) {
     return {
@@ -146,8 +148,11 @@ function interpolateBand(band, currentA, minOutputKey, maxOutputKey) {
 
 // C30 规则插值预测：先用视频干湿/离析/结团状态识别五档工况，再按电流位置插值。
 // 这是 POC 的可解释规则基线；后续有可用历史数据时再用 calibrate.py 替换为标定模型。
+const isPositiveNumber = value => Number.isFinite(value) && value > 0;
+
 function derivePredictions(batch) {
-  const peakA = Number(batch.current?.peakA) || CURRENT_BASELINE_A;
+  const estimateAvailable = isPositiveNumber(batch.current?.peakA);
+  const peakA = estimateAvailable ? batch.current.peakA : CURRENT_BASELINE_A;
   const bandCode = inferC30RuleBand(batch, peakA);
   const band = MP?.c30RuleBands?.[bandCode] || MP?.c30RuleBands?.NORMAL || {
     currentMin: 55, currentMax: 60,
@@ -170,6 +175,7 @@ function derivePredictions(batch) {
   );
 
   return {
+    estimateAvailable,
     slump,
     spread,
     slumpTime,
@@ -182,7 +188,7 @@ function derivePredictions(batch) {
   };
 }
 
-function ruleNode(batch, predictions, targets = TARGETS) {
+function ruleNode(batch, predictions, targets, visualReview) {
   // 特征安全提取（与 derivePredictions 一致，chaos 测试覆盖 null 场景）
   const v = batch.visual || {};
   const c = batch.current || {};
@@ -192,32 +198,54 @@ function ruleNode(batch, predictions, targets = TARGETS) {
   const flowability = v.flowability || "良好";
   const stableAfterSec = Number(c.stableAfterSec) || 0;
   const trend = c.trend || "未知";
-  const hasValue = (value) => value !== null && value !== undefined && value !== "";
+  const hasText = value => typeof value === "string" && value.trim().length > 0;
   const missingDataSources = [];
-  if (![v.uniformityScore, v.segregation, v.lumps, v.dryWetState, v.flowability].some(hasValue)) {
+  const inputIssues = [];
+  if (!Number.isFinite(v.uniformityScore) || v.uniformityScore < 0 || v.uniformityScore > 100
+      || ![v.segregation, v.lumps, v.dryWetState, v.flowability].every(hasText)
+      || !["适中", "正常", "偏干", "偏稀", "偏湿"].includes(v.dryWetState.trim())) {
     missingDataSources.push("视觉特征");
+    inputIssues.push("视觉特征缺失或无效");
   }
-  if (![c.peakA, c.avgA, c.stableAfterSec, c.trend].some(hasValue)) {
+  if (!isPositiveNumber(c.peakA) || (c.avgA != null && !isPositiveNumber(c.avgA))
+      || !Number.isFinite(c.stableAfterSec) || c.stableAfterSec < 0 || !hasText(c.trend)) {
     missingDataSources.push("电流特征");
+    inputIssues.push(isPositiveNumber(c.peakA) ? "电流时序特征缺失或无效" : "峰值电流必须为大于零的有效数字");
   }
   const mix = batch.mix || {};
-  if (![mix.waterCementRatio, mix.pasteAggregateRatio, mix.executionDeviation].some(hasValue)) {
+  if (!isPositiveNumber(mix.waterCementRatio) || !isPositiveNumber(mix.pasteAggregateRatio)) {
     missingDataSources.push("配比特征");
+    inputIssues.push("水灰比或浆骨比缺失或无效");
+  }
+  const materialStatus = batch.context?.materialStatus;
+  if (materialStatus != null && !hasText(materialStatus)) {
+    missingDataSources.push("材料状态");
+    inputIssues.push("材料状态无效");
+  }
+  const mandatoryReview = [];
+  if (visualReview?.status === "unavailable") {
+    missingDataSources.push("原始帧视觉复核");
+    inputIssues.push(visualReview.reason);
+  } else if (visualReview?.status === "inferred") {
+    if (visualReview.needsReview) mandatoryReview.push("本地视觉分类置信度低，需人工核实");
+    if (visualReview.label !== "NORMAL") mandatoryReview.push(`本地视觉模型识别${visualReview.label === "DRY" ? "偏干" : "偏湿"}`);
+  }
+  if (hasText(v.lumps) && ["局部结团", "大面积结团", "明显结团"].includes(v.lumps.trim())) {
+    mandatoryReview.push(`视觉识别${v.lumps.trim()}`);
+  }
+  if (hasText(materialStatus) && materialStatus.trim() !== "正常") {
+    mandatoryReview.push(`材料状态需复核（${materialStatus.trim()}）`);
   }
 
-  const rangeChecks = [
-    evaluateRange("slump", predictions.slump, targets),
-    evaluateRange("spread", predictions.spread, targets),
-    evaluateRange("slumpTime", predictions.slumpTime, targets),
-    evaluateRange("pasteRichness", predictions.pasteRichness, targets)
-  ];
+  const rangeChecks = Object.keys(TARGETS).map(metric =>
+    evaluateRange(metric, predictions.estimateAvailable ? predictions[metric] : null, targets));
 
   const visualChecks = [
     uniformityScore < 70
       ? `浆体均匀度${uniformityScore}%偏低`
       : `浆体均匀度${uniformityScore}%可接受`,
     segregation === "明显" ? "视觉识别存在明显离析" : `离析状态：${segregation}`,
-    dryWetState === "偏干" ? "视觉识别浆体偏干" : `干湿状态：${dryWetState}`,
+    `干湿状态：${dryWetState}`,
     flowability === "弱" ? "流动性弱，需关注泵送风险" : `流动性：${flowability}`
   ];
 
@@ -236,9 +264,10 @@ function ruleNode(batch, predictions, targets = TARGETS) {
   const failedMetrics = rangeChecks.filter((item) => item.status !== "ok");
   const hardRisks = [
     ...failedMetrics.map((item) => item.message),
-    ...visualChecks.filter((item) => item.includes("偏低") || item.includes("明显") || item.includes("偏干") || item.includes("弱")),
+    ...visualChecks.filter((item) => /偏低|明显|偏干|偏湿|偏稀|弱/.test(item)),
     ...currentChecks.filter((item) => item.includes("升高") || item.includes("偏长")),
-    ...(missingDataSources.length ? [`关键数据源缺失：${missingDataSources.join("、")}`] : [])
+    ...mandatoryReview,
+    ...inputIssues
   ];
 
   const riskScore = failedMetrics.length * 25
@@ -247,7 +276,7 @@ function ruleNode(batch, predictions, targets = TARGETS) {
     + (dryWetState === "偏干" ? 12 : 0)
     + (predictions.currentDeltaA >= 5 ? 15 : 0)
     + (stableAfterSec > 120 ? 10 : 0)
-    + (missingDataSources.length ? 70 : 0);
+    + (inputIssues.length || mandatoryReview.length ? 70 : 0);
 
   const riskLevel = riskScore >= 70 ? "高" : riskScore >= 35 ? "中" : "低";
 
@@ -259,8 +288,10 @@ function ruleNode(batch, predictions, targets = TARGETS) {
     currentChecks,
     dataQuality: {
       status: missingDataSources.length ? "insufficient" : "complete",
-      missingDataSources
+      missingDataSources,
+      issues: inputIssues
     },
+    visualReview: visualReview ?? null,
     hardRisks,
     riskScore,
     riskLevel
@@ -307,7 +338,7 @@ function ruleBasedDecision(batch, predictions, rules) {
   const possibleCauses = [];
   const targets = rules.targetRules || TARGETS;
   if (rules.dataQuality?.status === "insufficient") {
-    possibleCauses.push(`关键质量数据不足（${rules.dataQuality.missingDataSources.join("、")}），禁止按默认值放行`);
+    possibleCauses.push(...rules.dataQuality.issues);
   }
   if (predictions.slump < targets.slump.min || predictions.spread < targets.spread.min) {
     possibleCauses.push("工作性不足，可能与浆体偏干、峰值电流升高或配比执行偏差有关");
@@ -323,7 +354,7 @@ function ruleBasedDecision(batch, predictions, rules) {
     qualityJudgement: "异常待确认",
     riskLevel: rules.riskLevel,
     keyEvidence: rules.hardRisks,
-    rootCause: possibleCauses.join("；") || "指标存在边界风险，需结合现场质检复核。",
+    rootCause: [...new Set([...possibleCauses, ...rules.hardRisks])].join("；") || "指标存在边界风险，需结合现场质检复核。",
     rootCauseCategory,
     actionSuggestion: rules.dataQuality?.status === "insufficient"
       ? "暂停放行建议，补齐缺失数据源并重新研判；无法恢复时转人工质检。"
@@ -469,11 +500,19 @@ function validateGlmDecision(parsed) {
 //   1. 发送 system + user prompt + tools 定义给 GLM
 //   2. 若 GLM 返回 tool_calls → 执行对应工具 → 结果作为 tool 消息追加 → 回到 1
 //   3. 若 GLM 返回最终 JSON decision → 校验后返回
-//   4. 最多 MAX_TOOL_ROUNDS 轮，超出则用最后一轮 content 降级
-async function glmDecisionNode(batch, predictions, rules, targets = TARGETS) {
+//   4. 最多 MAX_TOOL_ROUNDS 轮，缺少结构化决策时降级
+async function glmDecisionNode(batch, predictions, rules, targets, decisionMode) {
   const userInput = buildGlmUserInput(batch, predictions, rules, targets);
   const startedAt = Date.now();
   const cfg = getGlmConfig();
+  const allowTools = decisionMode === "glm-tools";
+  const maxRounds = allowTools ? MAX_TOOL_ROUNDS : 1;
+  if (decisionMode === "rules") {
+    return {
+      decision: { node: "规则研判节点", ...ruleBasedDecision(batch, predictions, rules) },
+      meta: { decisionEngine: "rule", reason: "纯规则研判", latencyMs: Date.now() - startedAt, toolCalls: [] }
+    };
+  }
 
   // 关键输入不完整时优先触发数据质量闸门，不把默认预测值交给模型作为放行依据。
   if (rules.dataQuality?.status === "insufficient") {
@@ -482,7 +521,7 @@ async function glmDecisionNode(batch, predictions, rules, targets = TARGETS) {
       decision: { node: "数据质量闸门", ...decision },
       meta: {
         decisionEngine: "rule-fallback",
-        reason: `关键数据源缺失：${rules.dataQuality.missingDataSources.join("、")}`,
+        reason: `关键数据校验未通过：${rules.dataQuality.issues.join("、")}`,
         glmModel: null,
         glmApiBase: cfg.apiBase,
         latencyMs: Date.now() - startedAt,
@@ -518,21 +557,17 @@ async function glmDecisionNode(batch, predictions, rules, targets = TARGETS) {
     systemPrompt = "你是混凝土生产质量智能体中的质量研判节点，输出结构化质量判定、风险等级、根因分析和处置建议。";
   }
 
-  // 注入当前批次库存状态给 check_material_inventory 工具
-  setMaterialCache(batch.batchId, batch.context?.materialStatus);
-
   const toolLogger = createToolCallLogger();
   const messages = [
-    { role: "system", content: systemPrompt },
+    { role: "system", content: allowTools ? systemPrompt : `${systemPrompt}\n本轮为无工具对照组。请依据已提供的批次证据输出 JSON，明确待核实的信息。` },
     { role: "user", content: userInput }
   ];
 
   let totalTokenUsage = null;
-  let lastData = null;
   let round = 0;
 
   try {
-    while (round < MAX_TOOL_ROUNDS) {
+    while (round < maxRounds) {
       round++;
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), cfg.timeoutMs);
@@ -540,34 +575,28 @@ async function glmDecisionNode(batch, predictions, rules, targets = TARGETS) {
       const requestBody = {
         model: cfg.model,
         messages,
-        temperature: 0.2,
-        tools: AGENT_TOOLS,
-        tool_choice: "auto"
+        temperature: 0.2
       };
+      if (allowTools) Object.assign(requestBody, { tools: AGENT_TOOLS, tool_choice: "auto" });
       // 最后一轮强制返回 JSON（不再调工具）
-      if (round === MAX_TOOL_ROUNDS) {
-        requestBody.tool_choice = "none";
+      if (round === maxRounds) {
+        if (allowTools) requestBody.tool_choice = "none";
         requestBody.response_format = { type: "json_object" };
       }
 
-      const response = await fetch(cfg.apiBase, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${cfg.apiKey}`
-        },
-        body: JSON.stringify(requestBody),
-        signal: controller.signal
-      });
-      clearTimeout(timer);
-
-      if (!response.ok) {
-        const errText = await response.text().catch(() => "");
-        throw new Error(`GLM API HTTP ${response.status}: ${errText.slice(0, 200)}`);
+      let data;
+      try {
+        const response = await fetch(cfg.apiBase, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfg.apiKey}` },
+          body: JSON.stringify(requestBody),
+          signal: controller.signal
+        });
+        if (!response.ok) throw new Error(`GLM API HTTP ${response.status}`);
+        data = await response.json();
+      } finally {
+        clearTimeout(timer);
       }
-
-      const data = await response.json();
-      lastData = data;
       // 累加 token 用量
       if (data?.usage) {
         totalTokenUsage = totalTokenUsage
@@ -587,7 +616,7 @@ async function glmDecisionNode(batch, predictions, rules, targets = TARGETS) {
         const content = msg?.content || "";
         const parsed = normalizeGlmDecision(parseGlmJson(content));
         if (!validateGlmDecision(parsed)) {
-          throw new Error(`GLM 返回结构不合规: ${content.slice(0, 200)}`);
+          throw new Error("GLM 返回结构不合规");
         }
         return {
           decision: {
@@ -618,6 +647,7 @@ async function glmDecisionNode(batch, predictions, rules, targets = TARGETS) {
         };
       }
 
+      if (!allowTools || round === maxRounds) throw new Error("GLM 在关闭工具时请求调用工具");
       // 有 tool_calls → 执行工具，结果追加到 messages
       messages.push({ role: "assistant", content: msg.content || "", tool_calls: toolCalls });
 
@@ -644,35 +674,7 @@ async function glmDecisionNode(batch, predictions, rules, targets = TARGETS) {
       // 继续下一轮，让 GLM 看到工具结果后做最终判定
     }
 
-    // 超出最大轮数：用最后一轮 content 降级
-    const content = lastData?.choices?.[0]?.message?.content || "";
-    const parsed = normalizeGlmDecision(parseGlmJson(content));
-    if (validateGlmDecision(parsed)) {
-      return {
-        decision: {
-          node: "GLM质量研判节点",
-          qualityJudgement: parsed.qualityJudgement,
-          riskLevel: parsed.riskLevel,
-          keyEvidence: parsed.keyEvidence,
-          rootCause: parsed.rootCause,
-          rootCauseCategory: parsed.rootCauseCategory,
-          actionSuggestion: parsed.actionSuggestion,
-          requireHumanConfirm: parsed.requireHumanConfirm ?? true
-        },
-        meta: {
-          decisionEngine: "glm",
-          reason: `GLM Agent 达到最大轮数 ${MAX_TOOL_ROUNDS}，使用最后一轮结果`,
-          glmModel: lastData?.model || cfg.model,
-          glmApiBase: cfg.apiBase,
-          latencyMs: Date.now() - startedAt,
-          tokenUsage: totalTokenUsage,
-          rawResponse: { content, finishReason: "max_rounds" },
-          toolCalls: toolLogger.records(),
-          reasoningRounds: round
-        }
-      };
-    }
-    throw new Error(`GLM 多轮推理后仍无合规结果: ${content.slice(0, 200)}`);
+    throw new Error("GLM 多轮推理后仍无合规结果");
   } catch (error) {
     // API 调用失败：降级到规则研判，但保留失败原因和已完成的工具调用供追溯。
     const decision = ruleBasedDecision(batch, predictions, rules);
@@ -763,12 +765,15 @@ function makeNodeTimer() {
 }
 
 export async function runQualityAgent(batch, options = {}) {
+  const decisionMode = options.decisionMode ?? "glm-tools";
+  if (!["rules", "glm", "glm-tools"].includes(decisionMode)) throw new Error(`未知研判模式: ${decisionMode}`);
+  batch = { ...batch, visual: batch.visual ?? {}, current: batch.current ?? {}, mix: batch.mix ?? {}, context: batch.context ?? {} };
   const timer = makeNodeTimer();
   const totalStartedAt = Date.now();
 
   // 按标号动态匹配规则：若 options.rules 传入数据库规则数组，则转换为 targets 格式；
   // 否则用默认的 C30 规则（向后兼容）。
-  const targets = normalizeRules(options.rules) || TARGETS;
+  const targets = { ...TARGETS, ...normalizeRules(options.rules) };
   const gradeLabel = batch.concreteGrade || "C30泵送";
 
   // 输入节点：批次信息结构化
@@ -784,12 +789,20 @@ export async function runQualityAgent(batch, options = {}) {
   const t2 = timer.start("规则判断节点");
   const predictions = derivePredictions(batch);
   if (options.simulateLatency !== false) await sleep(300);
-  const rules = ruleNode(batch, predictions, targets);
+  const rules = ruleNode(batch, predictions, targets, options.visualReview);
   t2.end(rules.riskLevel);
 
   // GLM质量研判节点：真实调用GLM（或规则降级）
   const t3 = timer.start("GLM质量研判节点");
-  const { decision, meta: glmMeta } = await glmDecisionNode(batch, predictions, rules, targets);
+  const { decision: proposedDecision, meta: glmMeta } = await glmDecisionNode(batch, predictions, rules, targets, decisionMode);
+  const ruleRequiresReview = rules.hardRisks.length > 0 || rules.riskLevel !== "低";
+  const overridden = ruleRequiresReview && proposedDecision.qualityJudgement === "合格";
+  const decision = overridden
+    ? { node: "强制复核闸门", ...ruleBasedDecision(batch, predictions, rules) }
+    : { ...proposedDecision, requireHumanConfirm: true };
+  glmMeta.decisionMode = decisionMode;
+  glmMeta.modelJudgement = glmMeta.decisionEngine === "glm" ? proposedDecision.qualityJudgement : null;
+  glmMeta.reviewGateOverrodeDecision = overridden;
   t3.end(decision.qualityJudgement);
 
   // 分支与HITL节点：合格分支/异常分支

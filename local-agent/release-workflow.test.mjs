@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { execFileSync, spawn } from "node:child_process";
-import { cp, mkdtemp, rm } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -18,8 +18,13 @@ test("放行只使用当前有效质检，调整模拟和失败复检均不会�
     await rm(work, { recursive: true, force: true });
   });
   await cp(new URL("../server.mjs", import.meta.url), join(work, "server.mjs"));
+  await cp(new URL("../cockpit-a.html", import.meta.url), join(work, "cockpit-a.html"));
   await cp(new URL(".", import.meta.url), join(work, "local-agent"), { recursive: true });
   await cp(new URL("../data/c30-rule-dataset.json", import.meta.url), join(work, "data", "c30-rule-dataset.json"));
+  await writeFile(join(work, ".env"), "TEST_PRIVATE_VALUE=fixture-only\n");
+  await mkdir(join(work, "assets"));
+  await writeFile(join(work, "assets", "fixture.png"), "public fixture");
+  await symlink(join(work, ".env"), join(work, "assets", "redirect.png"));
   execFileSync(process.env.PYTHON || "python3", ["local-agent/db/seed_demo_db.py"], { cwd: work });
 
   server = spawn(process.execPath, ["server.mjs"], {
@@ -38,6 +43,17 @@ test("放行只使用当前有效质检，调整模拟和失败复检均不会�
       if (address) resolve(address);
     });
   });
+
+  for (const entry of ["/", "/assets/fixture.png", "/local-agent/eval-result.json"]) {
+    const response = await fetch(address + entry, { method: "HEAD" });
+    assert.equal(response.status, 200, entry);
+    assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+  }
+  for (const entry of ["/.env", "/server.mjs", "/local-agent/agent.mjs", "/local-agent/db/quality-agent-demo.sqlite", "/assets/redirect.png"]) {
+    const response = await fetch(address + entry);
+    assert.equal(response.status, 404, entry);
+    assert.deepEqual(await response.json(), { ok: false, error: "Not found" });
+  }
 
   async function request(path, body, expectedStatus = 200) {
     const options = { signal: AbortSignal.timeout(6_000) };

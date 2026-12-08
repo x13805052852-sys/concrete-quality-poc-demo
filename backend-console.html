@@ -403,13 +403,11 @@
       $("evalStatus").textContent = "加载中...";
       const panel = $("evalPanel");
       try {
-        // 尝试加载 GLM 评估结果，没有则降级到规则引擎基线
-        let resp = await fetch("/local-agent/eval-result-glm.json");
-        if (!resp.ok) resp = await fetch("/local-agent/eval-result.json");
+        const resp = await fetch("/local-agent/eval-result.json");
         if (!resp.ok) throw new Error(`评估文件不存在（HTTP ${resp.status}）`);
         const r = await resp.json();
         const engineLabel = r.engine?.glm > 0 ? `GLM(${r.engine.glm})` : `规则(${r.engine?.rule || 0})`;
-        $("evalStatus").textContent = `${r.validBatches} 批次 · ${engineLabel} · ${r.evaluatedAt?.slice(0, 19) || ""}`;
+        $("evalStatus").textContent = `规则生成样例 · ${r.validBatches} 批次 · ${engineLabel} · ${r.evaluatedAt?.slice(0, 19) || ""}`;
 
         // 二分类指标
         const b = r.binary || {};

@@ -126,7 +126,7 @@ graph TD
 
 点击「开始监测」时，驾驶舱调用 `POST /api/run-agent`，传入当前批次号。后端结合批次电流和干湿、结团、离析等特征识别 C30 工况，再按规则区间分段插值，生成坍落度、扩展度、倒坍时间和浆体富裕度估计。规则节点将估计值和批次特征对照质量目标，给出风险等级。电流区间有重叠时，干湿与离析等特征帮助区分工况。
 
-质量数据不足时，系统进入数据质量检查分支，避免默认值被用于放行。常规演示由本地规则给出质量结论和处置建议。配置 GLM 时，研判节点可以查询历史批次、库存和标号规则，或调用调整模拟工具。接口把预测、研判、研判引擎和节点耗时返回给驾驶舱。[Agent 实现](local-agent/agent.mjs) · [C30 参数](local-agent/model-params.json)
+峰值电流缺失、为零或格式无效时，系统要求人工复核。视觉结团、材料状态异常和规则越界也会触发复核，GLM 的合格建议无法覆盖这道闸门。常规演示由本地规则给出质量结论和处置建议。配置 GLM 时，研判节点可以查询历史批次、库存和标号规则，或调用调整模拟工具。接口把预测、研判、研判引擎和节点耗时返回给驾驶舱。[Agent 实现](local-agent/agent.mjs) · [C30 参数](local-agent/model-params.json)
 
 ### 电流回放与正面复核
 
@@ -274,6 +274,21 @@ node local-agent/evaluate.mjs
 
 </details>
 
+### Agent 三组对照
+
+在同一批次样本上对照纯规则、规则加 GLM、规则加 GLM 和工具调用。报告区分真实模型响应、规则降级与跳过，并单列两组 GLM 均完成的配对批次。默认 SQLite 数据用于规则回归。评估真实效果时用 `--dataset` 提供独立标注集。
+
+```sh
+node local-agent/evaluate.mjs --compare --limit 10 --json agent-comparison.json
+node local-agent/evaluate.mjs --compare --dataset /path/to/holdout.json --json agent-holdout.json
+```
+
+独立标注 JSON 包含 `provenance` 和 `batches`。每条记录包含 Agent 输入 `batch`、可选的标号规则 `rules`，以及独立标注 `reference`。`reference.judgement` 可填 `合格` 或 `异常`，可另填 `rootCause`、`slump` 和 `spread`。缺少 GLM 密钥时，报告将两组 GLM 标为未运行。工具组查询历史时排除当前批次以及研判时点之后的记录。
+
+### 视觉原帧推理与独立评估
+
+提供本地分类权重及原图清单后，后台可对同一批次的原始帧运行视觉分类。独立评测工具按批次检查数据划分，并报告各类召回率、偏湿错判偏干次数和低置信度复核数。[原帧推理与评测配置](docs/vision-model.md#本地原帧推理与独立验证)
+
 ## 本地部署
 
 ### 启动服务
@@ -291,7 +306,7 @@ node server.mjs
 | 质检驾驶舱 | `http://127.0.0.1:8787/` |
 | 后台日志与质量台账 | `http://127.0.0.1:8787/backend-console.html` |
 
-服务默认监听本机的 `127.0.0.1:8787`。端口被占用时，macOS 或 Linux 上可用 `PORT=8799 node server.mjs` 改用 8799，并在访问地址中替换端口。停止服务时按 `Ctrl+C`。
+服务默认监听本机的 `127.0.0.1:8787`，仅通过静态路由提供公开页面、演示素材和已提交的样例报告。配置文件、源代码和 SQLite 数据库由后台在本机读取。端口被占用时，macOS 或 Linux 上可用 `PORT=8799 node server.mjs` 改用 8799，并在访问地址中替换端口。停止服务时按 `Ctrl+C`。
 
 ### 启动后自检
 

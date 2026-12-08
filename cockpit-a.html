@@ -1597,9 +1597,9 @@
         <div class="modal-body">
           <div class="modal-reason">
             <div class="modal-reason-title">异常指标：</div>
-            <div class="modal-reason-item" id="modalReasonSlump">坍落度: 129mm (目标160-210mm，偏低31mm)</div>
-            <div class="modal-reason-item" id="modalReasonSpread">扩展度: 352mm (目标400-550mm，偏低48mm)</div>
-            <div class="modal-reason-item" id="modalReasonVision">视觉检测: 浆体偏干，均匀度仅62%</div>
+            <div class="modal-reason-item" id="modalReasonSlump">坍落度待研判</div>
+            <div class="modal-reason-item" id="modalReasonSpread">扩展度待研判</div>
+            <div class="modal-reason-item" id="modalReasonVision">视觉证据待复核</div>
           </div>
           <div id="frameEvidence"></div><div class="modal-suggestion" id="modalSuggestion">
             💡 Agent建议：延长搅拌30秒 + 按授权补水2L；质检员确认后重新判定
@@ -2094,6 +2094,7 @@
     function getAgentPredictions() {
       const p = state.agentResult?.predictions;
       if (p) {
+        if (p.estimateAvailable === false) return { slump: '—', spread: '—', slumpTime: '—', pasteRich: '—' };
         return {
           slump: p.slump,
           spread: p.spread,
@@ -2105,6 +2106,20 @@
       return state.caseType === 0
         ? { slump: 185, spread: 461, slumpTime: 5.3, pasteRich: 17.9 }
         : { slump: 129, spread: 352, slumpTime: 8.2, pasteRich: 12.0 };
+    }
+
+    function describePrediction(metric, withLabel = true) {
+      const fields = {
+        slump: ['坍落度', 'mm', 'slump'], spread: ['扩展度', 'mm', 'spread'],
+        slumpTime: ['倒坍时间', 's', 'slumpTime'], pasteRichness: ['浆体富裕度', '%', 'pasteRich']
+      };
+      const [label, unit, field] = fields[metric];
+      const check = state.agentResult?.rules?.rangeChecks?.find(item => item.metric === metric);
+      const prefix = withLabel ? label : '';
+      if (check?.status === 'unavailable') return prefix + '待复核';
+      const value = check?.value ?? state.prediction[field];
+      const status = { low: metric === 'slumpTime' ? '偏短' : '偏低', high: metric === 'slumpTime' ? '偏长' : '偏高', ok: '达标' };
+      return prefix + value + unit + '（' + (status[check?.status] ?? '演示值') + '）';
     }
 
     function isAgentQualified() {
@@ -3055,7 +3070,7 @@
 
         $('judgeResult').textContent = agentDecision?.qualityJudgement ?? '不合格';
         $('judgeResult').className = 'decision-result error';
-        $('judgeReason').textContent = `坍落度${predictions.slump}mm(偏低)、扩展度${predictions.spread}mm(偏低)、倒坍时间${predictions.slumpTime}s(偏长)`;
+        $('judgeReason').textContent = ['slump', 'spread', 'slumpTime', 'pasteRichness'].map(metric => describePrediction(metric)).join('、');
         $('strategy').textContent = '需人工确认';
         $('strategy').className = 'decision-result warn';
         $('strategyDetail').textContent = agentDecision?.actionSuggestion ?? '等待质检员授权后执行调整或转人工处理';
@@ -3069,11 +3084,18 @@
 
         const batch = state.agentBatch;
         const visual = batch?.visual || {};
-        $('modalReasonSlump').textContent = '坍落度 '+predictions.slump+' mm';
-        $('modalReasonSpread').textContent = '扩展度 '+predictions.spread+' mm';
+        $('modalReasonSlump').textContent = describePrediction('slump');
+        $('modalReasonSpread').textContent = describePrediction('spread');
         $('modalReasonVision').textContent = 'SQLite 批次记录 · 结团：'+(visual.lumps ?? '待核对')
           +' · 均匀度：'+(visual.uniformityScore ?? '—')+'% · 离析：'+(visual.segregation ?? '待核对')
           +' · 挂壁：'+(visual.wallAdhesion ?? '待核对')+' · 干湿：'+(visual.dryWetState ?? '待核对');
+        const visualReview = state.agentResult?.rules?.visualReview;
+        if (visualReview?.status === 'inferred') {
+          const classification = { NORMAL: '正常', DRY: '偏干', WET: '偏湿' }[visualReview.label];
+          $('modalReasonVision').textContent += ` · 本地原帧推理：${classification}（${(visualReview.confidence * 100).toFixed(1)}%）`;
+        } else if (visualReview?.status === 'unavailable') {
+          $('modalReasonVision').textContent += ` · ${visualReview.reason}`;
+        }
         $('frameEvidence').textContent = frameEvidence;
         $('frameEvidence').hidden = !frameEvidence;
         if (frameEvidence && !$('frontSample').hidden) {
@@ -3372,7 +3394,7 @@
         $('lWaterCement').textContent = `${wcTarget} / ${batch.mix.waterCementRatio}`;
         $('lPasteAgg').textContent = `${paTarget} / ${batch.mix.pasteAggregateRatio}`;
         $('lRatioDev').textContent = batch.mix.executionDeviation;
-        $('lMaterialStatus').textContent = batch.context?.materialStatus || '正常';
+        $('lMaterialStatus').textContent = batch.context?.materialStatus || '待核对';
 
         // 电流特征：峰值/均值/当日基准/达稳/波动
         $('lStableAmp').textContent = `${batch.current?.peakA ?? '--'}A`;
@@ -3387,20 +3409,20 @@
           lump_tight: '报团过紧', segregation_loose: '松散离析', mix_deviation: '配比偏差',
           material_abnormal: '材料异常', current_abnormal: '电流异常', drywet_abnormal: '干湿异常'
         };
-        const rcc = batch.rootCauseCategory;
+        const rcc = state.agentResult?.decision?.rootCauseCategory;
         $('lRootCauseCat').textContent = rcc ? `${catMap[rcc] || rcc} (${rcc})` : (qualified ? '无' : '--');
       }
 
+      $('lSlump').textContent = describePrediction('slump', false);
+      $('lSpread').textContent = describePrediction('spread', false);
+      $('lSlumpTime').textContent = describePrediction('slumpTime', false);
+      $('lPasteRich').textContent = describePrediction('pasteRichness', false);
       if (qualified) {
         // 成功案例
         $('lUniformity').textContent = `${batch?.visual?.uniformityScore ?? 86}% (合格)`;
         $('lSegregation').textContent = `${batch?.visual?.segregation ?? '未检出'} (合格)`;
         $('lLump').textContent = `${batch?.visual?.lumps ?? '未检出'} (合格)`;
         $('lFlow').textContent = `${batch?.visual?.flowability ?? '正常'} (良好)`;
-        $('lSlump').textContent = `${predictions.slump}mm (合格)`;
-        $('lSpread').textContent = `${predictions.spread}mm (合格)`;
-        $('lSlumpTime').textContent = `${predictions.slumpTime}s (合格)`;
-        $('lPasteRich').textContent = `${predictions.pasteRich}% (合格)`;
         $('lAgentJudge').textContent = '合格';
         $('lStrategy').textContent = '建议放行';
       } else {
@@ -3409,10 +3431,6 @@
         $('lSegregation').textContent = `${batch?.visual?.segregation ?? '明显'} (异常)`;
         $('lLump').textContent = `${batch?.visual?.lumps ?? '局部结团'} (${batch?.visual?.lumps?.includes('无') ? '合格' : '异常'})`;
         $('lFlow').textContent = `${batch?.visual?.flowability ?? '弱'} (较差)`;
-        $('lSlump').textContent = `${predictions.slump}mm (偏低)`;
-        $('lSpread').textContent = `${predictions.spread}mm (偏低)`;
-        $('lSlumpTime').textContent = `${predictions.slumpTime}s (偏长)`;
-        $('lPasteRich').textContent = `${predictions.pasteRich}% (偏低)`;
         $('lAgentJudge').textContent = state.agentResult?.decision?.qualityJudgement ?? '不合格';
         $('lStrategy').textContent = '需调整';
       }
